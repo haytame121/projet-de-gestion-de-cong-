@@ -139,12 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($nb_jours > $soldeavant) {
                     throw new Exception("Solde de congés insuffisant. Vous avez {$soldeavant} jours disponibles, mais vous demandez {$nb_jours} jours ouvrés.");
                 }
-                
-                // Mise à jour du solde
-                $stmt = $pdo->prepare("UPDATE users SET solde = solde - ? WHERE matricule = ?");
-                $stmt->execute([$nb_jours, $user['matricule']]);
-                
-                $_SESSION['users']['solde'] = $soldeapres;
+                // On ne met plus à jour le solde ici, seulement lors de la validation
             }
 
             // Insertion de la demande avec les détails des jours
@@ -219,11 +214,14 @@ $jours_feries = $stmt->fetchAll();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Demande de Congé</title>
+    <link rel="icon" type="image/png" href="images/LOGO1.png">
+    <link rel="apple-touch-icon" href="images/LOGO1.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root {
             --primary-color: #0a2351;
+            --primary-dark: #071a3d;
             --secondary-color: #1a3a6d;
             --accent-color: #2e5eaa;
             --text-color: #ffffff;
@@ -398,210 +396,378 @@ $jours_feries = $stmt->fetchAll();
             color: var(--text-color);
             margin-left: 15px;
         }
+
+        /* Modern vertical navigation */
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 100vh;
+            width: 280px;
+            background: linear-gradient(145deg, var(--primary-color), var(--primary-dark));
+            padding: 1.5rem;
+            color: white;
+            z-index: 1000;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+        }
+
+        .sidebar-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .sidebar-logo {
+            width: 40px;
+            height: 40px;
+            filter: brightness(0) invert(1);
+        }
+
+        .sidebar-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: white;
+            margin: 0;
+        }
+
+        .nav-menu {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .nav-item {
+            margin-bottom: 0.5rem;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            color: rgba(255, 255, 255, 0.8);
+            text-decoration: none;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .nav-link:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: white;
+            transform: translateX(5px);
+        }
+
+        .nav-link.active {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .nav-link i {
+            width: 20px;
+            text-align: center;
+        }
+
+        .sidebar-footer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 1.5rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .user-profile {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .user-avatar {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .user-info {
+            flex: 1;
+        }
+
+        .user-name {
+            font-weight: 600;
+            margin: 0;
+            font-size: 0.9rem;
+        }
+
+        .user-role {
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+
+        .main-content {
+            margin-left: 280px;
+            padding: 2rem;
+            transition: margin-left 0.3s ease;
+        }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                transform: translateX(-100%);
+            }
+
+            .sidebar.active {
+                transform: translateX(0);
+            }
+
+            .main-content {
+                margin-left: 0;
+            }
+
+            .menu-toggle {
+                display: block;
+            }
+        }
+
+        .menu-toggle {
+            display: none;
+            position: fixed;
+            top: 1rem;
+            left: 1rem;
+            z-index: 1001;
+            background: var(--primary-color);
+            border: none;
+            color: white;
+            padding: 0.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+        }
     </style>
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-dark mb-4">
-        <div class="container">
-            <a class="navbar-brand" href="dashbordEmployés.php">
-                <img src="images/LOGO1.png" alt="Logo" class="navbar-logo">
-                <span>Système de Gestion des Congés</span>
-            </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item">
-                        <a class="nav-link" href="dashbordEmployés.php">
-                            <i class="fas fa-tachometer-alt me-1"></i> Tableau de bord
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link active" href="demandeCongé.php">
-                            <i class="fas fa-plus-circle me-1"></i> Nouvelle demande
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="logout.php">
-                            <i class="fas fa-sign-out-alt me-1"></i> Déconnexion
-                        </a>
-                    </li>
-                </ul>
-            </div>
+    <!-- Vertical Sidebar -->
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <img src="images/LOGO1.png" alt="Logo" class="sidebar-logo">
+            <h1 class="sidebar-title">Gestion Congés</h1>
         </div>
-    </nav>
 
-    <div class="container">
-        <div class="row justify-content-center">
-            <div class="col-lg-8">
-                <!-- Added logo container before the card -->
-                <div class="logo-container mb-3 text-center">
-                    <img src="images/LOGO1.png" alt="Logo" height="60">
-                    <div class="logo-text">Gestion des Congés</div>
+        <ul class="nav-menu">
+            <li class="nav-item">
+                <a href="dashbordEmployés.php" class="nav-link">
+                    <i class="fas fa-home"></i>
+                    <span>Accueil</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a href="demandeCongé.php" class="nav-link active">
+                    <i class="fas fa-calendar-plus"></i>
+                    <span>Demander un congé</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a href="profile.php" class="nav-link">
+                    <i class="fas fa-user"></i>
+                    <span>Mon Profil</span>
+                </a>
+            </li>
+        </ul>
+
+        <div class="sidebar-footer">
+            <div class="user-profile">
+                <div class="user-avatar">
+                    <i class="fas fa-user"></i>
                 </div>
-                
-                <div class="card mb-4 fade-in">
-                    <div class="card-header">
-                        <h3 class="mb-0 text-center">
-                            <i class="fas fa-calendar-plus me-2"></i>Demande de Congé
-                        </h3>
-                    </div>
-                    <div class="card-body">
-                        <?php if ($error): ?>
-                            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                                <i class="fas fa-exclamation-circle me-2"></i>
-                                <?php echo htmlspecialchars($error); ?>
-                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                            </div>
-                        <?php endif; ?>
-
-                        <?php if ($success): ?>
-                            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                                <i class="fas fa-check-circle me-2"></i>
-                                <?php echo htmlspecialchars($success); ?>
-                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                            </div>
-                        <?php endif; ?>
-
-                        <form id="congeForm" class="needs-validation" novalidate method="POST">
-                            <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
-                            
-                            <div class="mb-3">
-                                <label for="type_conge" class="form-label">
-                                    <i class="fas fa-tag me-1"></i> Type de congé
-                                </label>
-                                <select class="form-select" id="type_conge" name="type_conge" required>
-                                    <option value="">Sélectionnez un type de congé</option>
-                                    <?php foreach ($types_conges as $type): ?>
-                                        <option value="<?php echo htmlspecialchars($type); ?>">
-                                            <?php echo htmlspecialchars($type); ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                                <div class="invalid-feedback">Veuillez sélectionner un type de congé</div>
-                            </div>
-
-                            <div class="row">
-                                <div class="col-md-6 mb-3">
-                                    <label for="datedebut" class="form-label">
-                                        <i class="fas fa-calendar me-1"></i> Date de début
-                                    </label>
-                                    <div class="input-group">
-                                        <input type="date" class="form-control" id="datedebut" name="datedebut" required>
-                                        <button type="button" class="btn btn-outline-secondary" id="btn_aujourdhui">
-                                            <i class="fas fa-calendar-day"></i> Aujourd'hui
-                                        </button>
-                                    </div>
-                                    <div class="invalid-feedback">Veuillez sélectionner une date de début</div>
-                                </div>
-
-                                <div class="col-md-6 mb-3">
-                                    <label for="datefin" class="form-label">
-                                        <i class="fas fa-calendar-check me-1"></i> Date de fin
-                                    </label>
-                                    <div class="input-group">
-                                        <input type="date" class="form-control" id="datefin" name="datefin" required>
-                                        <button type="button" class="btn btn-outline-secondary" id="btn_meme_jour">
-                                            <i class="fas fa-equals"></i> Même jour
-                                        </button>
-                                    </div>
-                                    <div class="invalid-feedback">Veuillez sélectionner une date de fin</div>
-                                </div>
-                            </div>
-
-                            <div class="mb-4">
-                                <label for="raison" class="form-label">
-                                    <i class="fas fa-comment me-1"></i> Raison (optionnel)
-                                </label>
-                                <textarea class="form-control" id="raison" name="raison" rows="3" 
-                                          placeholder="Précisez la raison de votre demande si nécessaire..."></textarea>
-                            </div>
-
-                            <div class="card info-card mb-4">
-                                <div class="card-body">
-                                    <h5 class="card-title">
-                                        <i class="fas fa-info-circle me-2"></i>Informations sur le solde
-                                    </h5>
-                                    
-                                    <div class="row mb-3">
-                                        <div class="col-md-4">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Solde actuel:</span>
-                                                <span class="badge bg-primary" id="solde_actuel"><?php echo $current_solde; ?></span>
-                                            </div>
-                                            <div class="progress">
-                                                <div class="progress-bar" role="progressbar" style="width: 100%" id="solde_progress"></div>
-                                            </div>
-                                        </div>
-                                        
-                                        <div class="col-md-4">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Jours demandés:</span>
-                                                <span class="badge bg-info" id="jours_demandes">0</span>
-                                            </div>
-                                            <div class="progress">
-                                                <div class="progress-bar bg-info" role="progressbar" style="width: 0%" id="jours_progress"></div>
-                                            </div>
-                                        </div>
-                                        
-                                        <div class="col-md-4">
-                                            <div class="d-flex justify-content-between align-items-center">
-                                                <span>Solde après:</span>
-                                                <span class="badge bg-success" id="solde_apres"><?php echo $current_solde; ?></span>
-                                            </div>
-                                            <div class="progress">
-                                                <div class="progress-bar bg-success" role="progressbar" style="width: 100%" id="solde_apres_progress"></div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="details-toggle mt-2" data-bs-toggle="collapse" data-bs-target="#details_jours">
-                                        <i class="fas fa-chevron-down me-1"></i> Afficher les détails
-                                    </div>
-                                    
-                                    <div id="details_jours" class="collapse mt-3">
-                                        <div class="row">
-                                            <div class="col-md-4">
-                                                <p><i class="fas fa-calendar-week me-1"></i> Total: <span id="total_jours">0</span> jours</p>
-                                            </div>
-                                            <div class="col-md-4">
-                                                <p><i class="fas fa-umbrella-beach me-1"></i> Weekends: <span id="weekends">0</span> jours</p>
-                                            </div>
-                                            <div class="col-md-4">
-                                                <p><i class="fas fa-glass-cheers me-1"></i> Jours fériés: <span id="jours_feries">0</span> jours</p>
-                                            </div>
-                                        </div>
-                                        
-                                        <div id="liste_jours_feries" class="mt-3" style="display: none;">
-                                            <p class="mb-2"><strong>Jours fériés pendant la période:</strong></p>
-                                            <div id="feries_list" class="row"></div>
-                                        </div>
-                                    </div>
-                                    
-                                    <div id="alerte_solde" class="alert alert-danger mt-3" style="display: none;">
-                                        <i class="fas fa-exclamation-triangle me-2"></i>
-                                        <strong>Attention!</strong> Votre solde de congés est insuffisant. 
-                                        Il vous manque <span id="jours_manquants">0</span> jours.
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="d-grid gap-2">
-                                <button type="submit" class="btn btn-primary btn-lg" id="btn_submit">
-                                    <i class="fas fa-paper-plane me-2"></i>Soumettre la demande
-                                </button>
-                                <a href="dashbordEmployés.php" class="btn btn-secondary">
-                                    <i class="fas fa-arrow-left me-2"></i>Retour au tableau de bord
-                                </a>
-                            </div>
-                        </form>
-                    </div>
+                <div class="user-info">
+                    <h6 class="user-name"><?= htmlspecialchars($user['nom'] . ' ' . $user['prenom']) ?></h6>
+                    <span class="user-role">Employé</span>
                 </div>
-                
-                <!-- Added footer with logo -->
-                <div class="text-center mb-4">
-                    <small class="text-muted">© 2025 Système de Gestion des Congés. Tous droits réservés.</small>
+            </div>
+            <a href="logout.php" class="nav-link">
+                <i class="fas fa-sign-out-alt"></i>
+                <span>Déconnexion</span>
+            </a>
+        </div>
+    </div>
+
+    <button class="menu-toggle">
+        <i class="fas fa-bars"></i>
+    </button>
+
+    <div class="main-content">
+        <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-lg-8">
+                    <!-- Added logo container before the card -->
+                    <div class="logo-container mb-3 text-center">
+                        <img src="images/LOGO1.png" alt="Logo" height="60">
+                        <div class="logo-text">Gestion des Congés</div>
+                    </div>
+                    
+                    <div class="card mb-4 fade-in">
+                        <div class="card-header">
+                            <h3 class="mb-0 text-center">
+                                <i class="fas fa-calendar-plus me-2"></i>Demande de Congé
+                            </h3>
+                        </div>
+                        <div class="card-body">
+                            <?php if ($error): ?>
+                                <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                                    <i class="fas fa-exclamation-circle me-2"></i>
+                                    <?php echo htmlspecialchars($error); ?>
+                                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                                </div>
+                            <?php endif; ?>
+
+                            <?php if ($success): ?>
+                                <div class="alert alert-success alert-dismissible fade show" role="alert">
+                                    <i class="fas fa-check-circle me-2"></i>
+                                    <?php echo htmlspecialchars($success); ?>
+                                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                                </div>
+                            <?php endif; ?>
+
+                            <form id="congeForm" class="needs-validation" novalidate method="POST">
+                                <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+                                
+                                <div class="mb-3">
+                                    <label for="type_conge" class="form-label">
+                                        <i class="fas fa-tag me-1"></i> Type de congé
+                                    </label>
+                                    <select class="form-select" id="type_conge" name="type_conge" required>
+                                        <option value="">Sélectionnez un type de congé</option>
+                                        <?php foreach ($types_conges as $type): ?>
+                                            <option value="<?php echo htmlspecialchars($type); ?>">
+                                                <?php echo htmlspecialchars($type); ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <div class="invalid-feedback">Veuillez sélectionner un type de congé</div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label for="datedebut" class="form-label">
+                                            <i class="fas fa-calendar me-1"></i> Date de début
+                                        </label>
+                                        <div class="input-group">
+                                            <input type="date" class="form-control" id="datedebut" name="datedebut" required>
+                                            <button type="button" class="btn btn-outline-secondary" id="btn_aujourdhui">
+                                                <i class="fas fa-calendar-day"></i> Aujourd'hui
+                                            </button>
+                                        </div>
+                                        <div class="invalid-feedback">Veuillez sélectionner une date de début</div>
+                                    </div>
+
+                                    <div class="col-md-6 mb-3">
+                                        <label for="datefin" class="form-label">
+                                            <i class="fas fa-calendar-check me-1"></i> Date de fin
+                                        </label>
+                                        <div class="input-group">
+                                            <input type="date" class="form-control" id="datefin" name="datefin" required>
+                                            <button type="button" class="btn btn-outline-secondary" id="btn_meme_jour">
+                                                <i class="fas fa-equals"></i> Même jour
+                                            </button>
+                                        </div>
+                                        <div class="invalid-feedback">Veuillez sélectionner une date de fin</div>
+                                    </div>
+                                </div>
+
+                                <div class="mb-4">
+                                    <label for="raison" class="form-label">
+                                        <i class="fas fa-comment me-1"></i> Raison (optionnel)
+                                    </label>
+                                    <textarea class="form-control" id="raison" name="raison" rows="3" 
+                                              placeholder="Précisez la raison de votre demande si nécessaire..."></textarea>
+                                </div>
+
+                                <div class="card info-card mb-4">
+                                    <div class="card-body">
+                                        <h5 class="card-title">
+                                            <i class="fas fa-info-circle me-2"></i>Informations sur le solde
+                                        </h5>
+                                        
+                                        <div class="row mb-3">
+                                            <div class="col-md-4">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Solde actuel:</span>
+                                                    <span class="badge bg-primary" id="solde_actuel"><?php echo $current_solde; ?></span>
+                                                </div>
+                                                <div class="progress">
+                                                    <div class="progress-bar" role="progressbar" style="width: 100%" id="solde_progress"></div>
+                                                </div>
+                                            </div>
+                                            
+                                            <div class="col-md-4">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Jours demandés:</span>
+                                                    <span class="badge bg-info" id="jours_demandes">0</span>
+                                                </div>
+                                                <div class="progress">
+                                                    <div class="progress-bar bg-info" role="progressbar" style="width: 0%" id="jours_progress"></div>
+                                                </div>
+                                            </div>
+                                            
+                                            <div class="col-md-4">
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span>Solde après:</span>
+                                                    <span class="badge bg-success" id="solde_apres"><?php echo $current_solde; ?></span>
+                                                </div>
+                                                <div class="progress">
+                                                    <div class="progress-bar bg-success" role="progressbar" style="width: 100%" id="solde_apres_progress"></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        
+                                        <div class="details-toggle mt-2" data-bs-toggle="collapse" data-bs-target="#details_jours">
+                                            <i class="fas fa-chevron-down me-1"></i> Afficher les détails
+                                        </div>
+                                        
+                                        <div id="details_jours" class="collapse mt-3">
+                                            <div class="row">
+                                                <div class="col-md-4">
+                                                    <p><i class="fas fa-calendar-week me-1"></i> Total: <span id="total_jours">0</span> jours</p>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <p><i class="fas fa-umbrella-beach me-1"></i> Weekends: <span id="weekends">0</span> jours</p>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <p><i class="fas fa-glass-cheers me-1"></i> Jours fériés: <span id="jours_feries">0</span> jours</p>
+                                                </div>
+                                            </div>
+                                            
+                                            <div id="liste_jours_feries" class="mt-3" style="display: none;">
+                                                <p class="mb-2"><strong>Jours fériés pendant la période:</strong></p>
+                                                <div id="feries_list" class="row"></div>
+                                            </div>
+                                        </div>
+                                        
+                                        <div id="alerte_solde" class="alert alert-danger mt-3" style="display: none;">
+                                            <i class="fas fa-exclamation-triangle me-2"></i>
+                                            <strong>Attention!</strong> Votre solde de congés est insuffisant. 
+                                            Il vous manque <span id="jours_manquants">0</span> jours.
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-grid gap-2">
+                                    <button type="submit" class="btn btn-primary btn-lg" id="btn_submit">
+                                        <i class="fas fa-paper-plane me-2"></i>Soumettre la demande
+                                    </button>
+                                    <a href="dashbordEmployés.php" class="btn btn-secondary">
+                                        <i class="fas fa-arrow-left me-2"></i>Retour au tableau de bord
+                                    </a>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    
+                    <!-- Added footer with logo -->
+                    <div class="text-center mb-4">
+                        <small class="text-muted">© 2025 Système de Gestion des Congés. Tous droits réservés.</small>
+                    </div>
                 </div>
             </div>
         </div>
@@ -696,6 +862,20 @@ $jours_feries = $stmt->fetchAll();
         }
 
         $(document).ready(function() {
+            // Toggle sidebar on mobile
+            $('.menu-toggle').click(function() {
+                $('.sidebar').toggleClass('active');
+            });
+
+            // Close sidebar when clicking outside on mobile
+            $(document).click(function(e) {
+                if ($(window).width() <= 768) {
+                    if (!$(e.target).closest('.sidebar, .menu-toggle').length) {
+                        $('.sidebar').removeClass('active');
+                    }
+                }
+            });
+
             // Définir la date minimum à aujourd'hui pour les champs date
             const today = new Date().toISOString().split('T')[0];
             $('#datedebut, #datefin').attr('min', today);

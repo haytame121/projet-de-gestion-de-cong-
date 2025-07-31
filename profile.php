@@ -1,123 +1,76 @@
 <?php
 session_start();
-require 'configue.php';
+require_once 'configue.php';
 
-// En-têtes de sécurité
-header("X-Frame-Options: DENY");
-header("X-XSS-Protection: 1; mode=block");
-header("X-Content-Type-Options: nosniff");
-header("Content-Security-Policy: default-src 'self' https:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:;");
-
-// Vérification de la session
+// Vérifier si l'utilisateur est connecté
 if (!isset($_SESSION['users'])) {
     header('Location: login.php');
-    exit;
+    exit();
 }
 
 $user = $_SESSION['users'];
-$is_rh = isset($user['type_user']) && $user['type_user'] === 'RH';
 $error = '';
 $success = '';
 
-// Si c'est un RH et qu'un matricule est spécifié, on récupère les infos de l'employé
-$target_matricule = $user['matricule'];
-if ($is_rh && isset($_GET['matricule'])) {
-    $target_matricule = cleanInput($_GET['matricule']);
-    // Vérifier que l'utilisateur existe
-    $stmt = $pdo->prepare("SELECT * FROM users WHERE matricule = ?");
-    $stmt->execute([$target_matricule]);
-    $user_info = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$user_info) {
-        header('Location: dashbordEmployés.php');
-        exit;
-    }
-} else {
-    // Récupération des informations de l'utilisateur connecté
-    $stmt = $pdo->prepare("SELECT * FROM users WHERE matricule = ?");
-    $stmt->execute([$user['matricule']]);
-    $user_info = $stmt->fetch(PDO::FETCH_ASSOC);
-}
-
-// Fonction pour nettoyer les entrées
-function cleanInput($data) {
-    $data = trim($data);
-    $data = stripslashes($data);
-    $data = htmlspecialchars($data, ENT_QUOTES, 'UTF-8');
-    return $data;
-}
-
-// Fonction pour valider le mot de passe
-function validatePassword($password) {
-    return strlen($password) >= 8 &&
-           preg_match('/[A-Z]/', $password) &&
-           preg_match('/[a-z]/', $password) &&
-           preg_match('/[0-9]/', $password) &&
-           preg_match('/[^A-Za-z0-9]/', $password);
-}
-
-// Traitement du formulaire de mise à jour
+// Traitement de la mise à jour du profil
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
-        if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
-            throw new Exception("Erreur de sécurité : Token CSRF invalide");
-        }
+        $nom = trim($_POST['nom']);
+        $prenom = trim($_POST['prenom']);
+        $email = trim($_POST['email']);
+        $ancien_mdp = $_POST['ancien_mdp'];
+        $nouveau_mdp = $_POST['nouveau_mdp'];
+        $confirmer_mdp = $_POST['confirmer_mdp'];
 
-        $pdo->beginTransaction();
-
-        try {
-            // Mise à jour du mot de passe
-            if (isset($_POST['update_password'])) {
-                $nouveau_mot_de_passe = $_POST['nouveau_mot_de_passe'] ?? '';
-                $confirmer_mot_de_passe = $_POST['confirmer_mot_de_passe'] ?? '';
-
-                if (!$is_rh) {
-                    $ancien_mot_de_passe = $_POST['ancien_mot_de_passe'] ?? '';
-                    
-                    if (empty($ancien_mot_de_passe)) {
-                        throw new Exception("L'ancien mot de passe est requis");
-                    }
-
+        // Vérifier si l'ancien mot de passe est correct
+        if (!empty($ancien_mdp)) {
+            try {
+                // Récupérer le mot de passe haché
                     $stmt = $pdo->prepare("SELECT password FROM users WHERE matricule = ?");
                     $stmt->execute([$user['matricule']]);
                     $current_password = $stmt->fetchColumn();
 
-                    if (!password_verify($ancien_mot_de_passe, $current_password)) {
-                        throw new Exception("L'ancien mot de passe est incorrect");
-                    }
+                if (!$current_password) {
+                    throw new Exception("Erreur lors de la récupération du mot de passe");
                 }
 
-                if (empty($nouveau_mot_de_passe)) {
-                    throw new Exception("Le nouveau mot de passe est requis");
+                // Vérifier si l'ancien mot de passe correspond avec password_verify
+                if ($ancien_mdp !== $current_password) {
+                    throw new Exception("L'ancien mot de passe est incorrect");
                 }
 
-                if (!validatePassword($nouveau_mot_de_passe)) {
-                    throw new Exception("Le mot de passe doit contenir au moins 8 caractères, une majuscule, une minuscule, un chiffre et un caractère spécial");
+                // Vérifier si les nouveaux mots de passe correspondent
+                if ($nouveau_mdp !== $confirmer_mdp) {
+                    throw new Exception("Les nouveaux mots de passe ne correspondent pas");
                 }
 
-                if ($nouveau_mot_de_passe !== $confirmer_mot_de_passe) {
-                    throw new Exception("Les mots de passe ne correspondent pas");
-                }
+                
 
-                $hashed_password = password_hash($nouveau_mot_de_passe, PASSWORD_DEFAULT);
-                $stmt = $pdo->prepare("UPDATE users SET password = ? WHERE matricule = ?");
-                $stmt->execute([$hashed_password, $target_matricule]);
-
-               
-                $success = $is_rh ? "Le mot de passe a été mis à jour avec succès" : "Votre mot de passe a été mis à jour avec succès";
+                // Mettre à jour le mot de passe
+                $stmt = $pdo->prepare("UPDATE users SET password = ? WHERE matricule = ? ");
+                $stmt->execute([$nouveau_mdp, $user['matricule']]);
+            } catch (PDOException $e) {
+                throw new Exception("Erreur lors de la mise à jour du mot de passe");
             }
-             $pdo->commit();
-        } catch (Exception $e) {
-            $pdo->rollBack();
-            throw $e;
         }
+
+        // Mettre à jour les informations du profil
+        $stmt = $pdo->prepare("
+            UPDATE users 
+            SET nom = ?, prenom = ?, email = ?
+            WHERE matricule = ?
+        ");
+        $stmt->execute([$nom, $prenom, $email, $user['matricule']]);
+
+        // Mettre à jour la session
+        $_SESSION['users']['nom'] = $nom;
+        $_SESSION['users']['prenom'] = $prenom;
+        $_SESSION['users']['email'] = $email;
+
+        $success = "Profil mis à jour avec succès";
     } catch (Exception $e) {
         $error = $e->getMessage();
     }
-}
-
-// Génération du token CSRF
-if (!isset($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 ?>
 
@@ -126,402 +79,375 @@ if (!isset($_SESSION['csrf_token'])) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Changer le mot de passe - Système de Gestion des Congés</title>
+    <title>Mon Profil - Gestion Congés</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root {
-            --primary-color: #0a2351;
-            --secondary-color: #1a3a6d;
-            --accent-color: #2e5eaa;
-            --text-color: #ffffff;
-            --light-text: #e0e0e0;
+            --primary-color: #1a4c8b;
+            --secondary-color: #0f3b6f;
+            --accent-color: #4CAF50;
             --light-bg: #f8f9fa;
-            --border-color: #2e5eaa;
+            --card-shadow: 0 4px 12px rgba(0,0,0,0.08);
         }
         
         body {
-            background-color: #f0f2f5;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f3f8;
+            font-family: 'Poppins', sans-serif;
         }
-        
-        .navbar {
-            background-color: var(--primary-color);
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+
+        .main-content {
+            margin-left: 280px;
+            padding: 2rem;
+            transition: margin-left 0.3s ease;
         }
-        
-        .navbar-brand {
-            font-weight: bold;
-            color: var(--text-color) !important;
+
+        @media (max-width: 768px) {
+            .main-content {
+                margin-left: 0;
+            }
+        }
+
+        .profile-header {
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
+            padding: 2rem;
+            border-radius: 15px;
+            margin-bottom: 2rem;
+            box-shadow: var(--card-shadow);
+        }
+
+        .profile-card {
+            background: white;
+            border-radius: 12px;
+            padding: 2rem;
+            box-shadow: var(--card-shadow);
+            margin-bottom: 2rem;
+        }
+
+        .profile-photo {
+            width: 150px;
+            height: 150px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 4px solid white;
+            box-shadow: var(--card-shadow);
+        }
+
+        .profile-info {
+            margin-top: 1.5rem;
+        }
+
+        .profile-info h3 {
+            color: var(--primary-color);
+            margin-bottom: 1rem;
+        }
+
+        .info-item {
             display: flex;
             align-items: center;
+            margin-bottom: 1rem;
+            padding: 0.5rem;
+            border-radius: 8px;
+            transition: background-color 0.3s ease;
         }
-        
-        .navbar-logo {
-            height: 40px;
-            margin-right: 10px;
+
+        .info-item:hover {
+            background-color: var(--light-bg);
         }
-        
-        .card {
-            border: none;
-            border-radius: 10px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
-            overflow: hidden;
-        }
-        
-        .card-header {
-            background-color: var(--primary-color);
-            color: var(--text-color);
-            border-bottom: none;
-            padding: 1.2rem;
+
+        .info-item i {
+            width: 30px;
+            color: var(--primary-color);
         }
         
         .form-control {
             border-radius: 8px;
-            border: 2px solid #e9ecef;
-            padding: 0.8rem 1rem;
-            transition: all 0.3s ease;
+            padding: 0.75rem;
+            border: 1px solid #e0e0e0;
         }
         
         .form-control:focus {
-            border-color: var(--accent-color);
-            box-shadow: 0 0 0 0.2rem rgba(46, 94, 170, 0.25);
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 0.2rem rgba(26, 76, 139, 0.25);
         }
         
         .btn-primary {
-            background-color: var(--primary-color);
-            border-color: var(--primary-color);
-            padding: 0.8rem 1.5rem;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            border: none;
+            padding: 0.75rem 1.5rem;
             border-radius: 8px;
             font-weight: 500;
-            transition: all 0.3s ease;
         }
         
         .btn-primary:hover {
-            background-color: var(--secondary-color);
-            border-color: var(--secondary-color);
             transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            box-shadow: 0 4px 12px rgba(26, 76, 139, 0.2);
         }
-        
-        .password-requirements {
-            background-color: #f8f9fa;
-            border-radius: 8px;
-            padding: 1rem;
-            margin-top: 1rem;
+
+        /* Modern vertical navigation */
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 100vh;
+            width: 280px;
+            background: linear-gradient(145deg, var(--primary-color), var(--secondary-color));
+            padding: 1.5rem;
+            color: white;
+            z-index: 1000;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
         }
-        
-        .requirement-item {
+
+        .sidebar-header {
             display: flex;
             align-items: center;
+            gap: 1rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .sidebar-logo {
+            width: 40px;
+            height: 40px;
+            filter: brightness(0) invert(1);
+        }
+
+        .sidebar-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: white;
+            margin: 0;
+        }
+
+        .nav-menu {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .nav-item {
             margin-bottom: 0.5rem;
         }
         
-        .requirement-item i {
-            width: 20px;
-            margin-right: 10px;
-            color: #6c757d;
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            color: rgba(255, 255, 255, 0.8);
+            text-decoration: none;
+            border-radius: 8px;
+            transition: all 0.3s ease;
         }
-        
-        .requirement-item.valid i {
-            color: #28a745;
-        }
-        
-        .requirement-item.invalid i {
-            color: #dc3545;
-        }
-        
-        .user-info {
-            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+
+        .nav-link:hover {
+            background: rgba(255, 255, 255, 0.15);
             color: white;
-            padding: 2rem;
-            border-radius: 10px;
-            margin-bottom: 2rem;
+            transform: translateX(5px);
+        }
+
+        .nav-link.active {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .nav-link i {
+            width: 20px;
             text-align: center;
+        }
+
+        .sidebar-footer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 1.5rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .user-profile {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
         }
         
         .user-avatar {
-            width: 100px;
-            height: 100px;
+            width: 40px;
+            height: 40px;
             border-radius: 50%;
-            background-color: white;
+            background: rgba(255, 255, 255, 0.2);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 2.5rem;
-            color: var(--primary-color);
-            margin: 0 auto 1rem;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            font-size: 1.2rem;
+        }
+
+        .user-info {
+            flex: 1;
+        }
+
+        .user-name {
+            font-weight: 600;
+            margin: 0;
+            font-size: 0.9rem;
+        }
+
+        .user-role {
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+
+        .menu-toggle {
+            display: none;
+            position: fixed;
+            top: 1rem;
+            left: 1rem;
+            z-index: 1001;
+            background: var(--primary-color);
+            border: none;
+            color: white;
+            padding: 0.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                transform: translateX(-100%);
+            }
+
+            .sidebar.active {
+                transform: translateX(0);
+            }
+
+            .menu-toggle {
+                display: block;
+            }
         }
     </style>
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-dark mb-4">
-        <div class="container">
-            <a class="navbar-brand" href="dashbordEmployés.php">
-                <img src="images/LOGO1.png" alt="Logo" class="navbar-logo">
-                <span>Système de Gestion des Congés</span>
-            </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item">
-                        <a class="nav-link" href="dashbordEmployés.php">
-                            <i class="fas fa-tachometer-alt me-1"></i> Tableau de bord
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link active" href="profile.php">
-                            <i class="fas fa-user me-1"></i> Mon profil
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="logout.php">
-                            <i class="fas fa-sign-out-alt me-1"></i> Déconnexion
-                        </a>
-                    </li>
-                </ul>
+    <?php include 'menu.php'; ?>
+
+    <div class="main-content">
+        <div class="profile-header">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <h1 class="mb-0">Mon Profil</h1>
+                    <p class="mb-0">Gérez vos informations personnelles</p>
+                </div>
             </div>
         </div>
-    </nav>
 
-    <div class="container">
-        <div class="row justify-content-center">
-            <div class="col-lg-6">
                 <?php if ($error): ?>
-                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                        <i class="fas fa-exclamation-circle me-2"></i><?php echo $error; ?>
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
+            <div class="alert alert-danger"><?= $error ?></div>
                 <?php endif; ?>
 
                 <?php if ($success): ?>
-                    <div class="alert alert-success alert-dismissible fade show" role="alert">
-                        <i class="fas fa-check-circle me-2"></i><?php echo $success; ?>
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            <div class="alert alert-success"><?= $success ?></div>
+        <?php endif; ?>
+
+        <div class="row">
+            <div class="col-md-4">
+                <div class="profile-card text-center">
+                    <?php if (!empty($user['photo'])): ?>
+                        <img src="<?= htmlspecialchars($user['photo']) ?>" alt="Photo de profil" class="profile-photo">
+                    <?php else: ?>
+                        <div class="profile-photo d-flex align-items-center justify-content-center bg-light">
+                            <i class="fas fa-user fa-3x text-muted"></i>
                     </div>
                 <?php endif; ?>
-
-                <div class="user-info">
-                    <div class="user-avatar">
-                        <i class="fas fa-user"></i>
-                    </div>
-                    <h3><?php echo htmlspecialchars($user_info['prenom'] . ' ' . $user_info['nom']); ?></h3>
-                    <p class="mb-0"><?php echo htmlspecialchars($user_info['email']); ?></p>
-                </div>
-
-                <div class="card">
-                    <div class="card-header">
-                        <h3 class="mb-0">
-                            <?php if ($is_rh): ?>
-                                <i class="fas fa-key me-2"></i>Définir le mot de passe de l'employé
-                            <?php else: ?>
-                                <i class="fas fa-lock me-2"></i>Changer mon mot de passe
-                            <?php endif; ?>
-                        </h3>
-                    </div>
-                    <div class="card-body">
-                        <ul class="nav nav-tabs" id="myTab" role="tablist">
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link active" id="home-tab" data-bs-toggle="tab" data-bs-target="#home" type="button" role="tab" aria-controls="home" aria-selected="true">
-                                    <i class="fas fa-home me-2"></i>Informations
-                                </button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link" id="password-tab" data-bs-toggle="tab" data-bs-target="#password" type="button" role="tab" aria-controls="password" aria-selected="false">
-                                    <i class="fas fa-key me-2"></i>Mot de passe
-                                </button>
-                            </li>
-                        </ul>
-                        <div class="tab-content" id="myTabContent">
-                            <!-- Informations -->
-                            <div class="tab-pane fade show active" id="home" role="tabpanel">
-                                <form method="POST" class="needs-validation" novalidate>
-                                    <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
-                                    
-                                    <div class="mb-3">
-                                        <label for="prenom" class="form-label">Prénom</label>
-                                        <input type="text" class="form-control" id="prenom" name="prenom" value="<?php echo htmlspecialchars($user_info['prenom']); ?>" required>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="nom" class="form-label">Nom</label>
-                                        <input type="text" class="form-control" id="nom" name="nom" value="<?php echo htmlspecialchars($user_info['nom']); ?>" required>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="email" class="form-label">Email</label>
-                                        <input type="email" class="form-control" id="email" name="email" value="<?php echo htmlspecialchars($user_info['email']); ?>" required>
-                                    </div>
-                                    <div class="d-grid">
-                                        <button type="submit" class="btn btn-primary">
-                                            <i class="fas fa-save me-2"></i>
-                                            Enregistrer les modifications
-                                        </button>
-                                    </div>
-                                </form>
+                    <div class="profile-info">
+                        <h3><?= htmlspecialchars($user['prenom'] . ' ' . $user['nom']) ?></h3>
+                        <p class="text-muted"><?= htmlspecialchars($user['poste']) ?></p>
+                        <div class="mt-4">
+                            <div class="info-item">
+                                <i class="fas fa-id-card"></i>
+                                <span>Matricule: <?= htmlspecialchars($user['matricule']) ?></span>
                             </div>
-                            <!-- Changement de mot de passe -->
-                            <div class="tab-pane fade" id="password" role="tabpanel">
-                                <form method="POST" class="needs-validation" novalidate>
-                                    <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
-                                    <input type="hidden" name="update_password" value="1">
-                                    
-                                    <?php if (!$is_rh): ?>
-                                    <div class="mb-3">
-                                        <label for="ancien_mot_de_passe" class="form-label">Ancien mot de passe</label>
-                                        <input type="password" class="form-control" id="ancien_mot_de_passe" name="ancien_mot_de_passe" required>
-                                    </div>
-                                    <?php endif; ?>
-
-                                    <div class="mb-3">
-                                        <label for="nouveau_mot_de_passe" class="form-label">
-                                            <?php if ($is_rh): ?>
-                                                Nouveau mot de passe pour l'employé
-                                            <?php else: ?>
-                                                Nouveau mot de passe
-                                            <?php endif; ?>
-                                        </label>
-                                        <input type="password" class="form-control" id="nouveau_mot_de_passe" name="nouveau_mot_de_passe" required>
-                                        <div class="password-requirements">
-                                            <div class="requirement-item" id="length">
-                                                <i class="fas fa-circle"></i> Au moins 8 caractères
-                                            </div>
-                                            <div class="requirement-item" id="uppercase">
-                                                <i class="fas fa-circle"></i> Une lettre majuscule
-                                            </div>
-                                            <div class="requirement-item" id="lowercase">
-                                                <i class="fas fa-circle"></i> Une lettre minuscule
-                                            </div>
-                                            <div class="requirement-item" id="number">
-                                                <i class="fas fa-circle"></i> Un chiffre
-                                            </div>
-                                            <div class="requirement-item" id="special">
-                                                <i class="fas fa-circle"></i> Un caractère spécial
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="mb-4">
-                                        <label for="confirmer_mot_de_passe" class="form-label">Confirmer le nouveau mot de passe</label>
-                                        <input type="password" class="form-control" id="confirmer_mot_de_passe" name="confirmer_mot_de_passe" required>
-                                    </div>
-
-                                    <div class="d-grid">
-                                        <button type="submit" class="btn btn-primary">
-                                            <i class="fas fa-save me-2"></i>
-                                            <?php if ($is_rh): ?>
-                                                Enregistrer le mot de passe
-                                            <?php else: ?>
-                                                Enregistrer les modifications
-                                            <?php endif; ?>
-                                        </button>
-                                    </div>
-                                </form>
+                            <div class="info-item">
+                                <i class="fas fa-envelope"></i>
+                                <span><?= htmlspecialchars($user['email']) ?></span>
                             </div>
+                            
                         </div>
                     </div>
+                </div>
+                    </div>
+
+            <div class="col-md-8">
+                <div class="profile-card">
+                    <h3 class="mb-4">Modifier mes informations</h3>
+                    <form method="POST" action="">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Nom</label>
+                                <input type="text" class="form-control" name="nom" value="<?= htmlspecialchars($user['nom']) ?>" required>
+                                    </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Prénom</label>
+                                <input type="text" class="form-control" name="prenom" value="<?= htmlspecialchars($user['prenom']) ?>" required>
+                                    </div>
+                                    </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Email</label>
+                                <input type="email" class="form-control" name="email" value="<?= htmlspecialchars($user['email']) ?>" required>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                
+                                    </div>
+
+                        <hr class="my-4">
+
+                        <h4 class="mb-4">Changer le mot de passe</h4>
+                        <div class="row">
+                            <div class="col-md-12 mb-3">
+                                <label class="form-label">Ancien mot de passe</label>
+                                <input type="password" class="form-control" name="ancien_mdp">
+                                    </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Nouveau mot de passe</label>
+                                <input type="password" class="form-control" name="nouveau_mdp">
+                                    </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Confirmer le mot de passe</label>
+                                <input type="password" class="form-control" name="confirmer_mdp">
+                            </div>
+                        </div>
+
+                        <div class="mt-4">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="fas fa-save me-2"></i>Enregistrer les modifications
+                            </button>
+                    </div>
+                    </form>
                 </div>
             </div>
         </div>
     </div>
 
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
-        // Validation du formulaire
-        (function () {
-            'use strict'
-            var forms = document.querySelectorAll('.needs-validation')
-            Array.prototype.slice.call(forms).forEach(function (form) {
-                form.addEventListener('submit', function (event) {
-                    if (!form.checkValidity()) {
-                        event.preventDefault()
-                        event.stopPropagation()
-                    }
-                    form.classList.add('was-validated')
-                }, false)
-            })
-        })()
-
-        // Validation du mot de passe en temps réel
-        const passwordInput = document.getElementById('nouveau_mot_de_passe');
-        const requirements = {
-            length: document.getElementById('length'),
-            uppercase: document.getElementById('uppercase'),
-            lowercase: document.getElementById('lowercase'),
-            number: document.getElementById('number'),
-            special: document.getElementById('special')
-        };
-
-        passwordInput.addEventListener('input', function() {
-            const password = this.value;
-            
-            // Vérification de la longueur
-            if (password.length >= 8) {
-                requirements.length.classList.add('valid');
-                requirements.length.classList.remove('invalid');
-                requirements.length.querySelector('i').className = 'fas fa-check text-success';
-            } else {
-                requirements.length.classList.add('invalid');
-                requirements.length.classList.remove('valid');
-                requirements.length.querySelector('i').className = 'fas fa-circle';
-            }
-            
-            // Vérification de la majuscule
-            if (/[A-Z]/.test(password)) {
-                requirements.uppercase.classList.add('valid');
-                requirements.uppercase.classList.remove('invalid');
-                requirements.uppercase.querySelector('i').className = 'fas fa-check text-success';
-            } else {
-                requirements.uppercase.classList.add('invalid');
-                requirements.uppercase.classList.remove('valid');
-                requirements.uppercase.querySelector('i').className = 'fas fa-circle';
-            }
-            
-            // Vérification de la minuscule
-            if (/[a-z]/.test(password)) {
-                requirements.lowercase.classList.add('valid');
-                requirements.lowercase.classList.remove('invalid');
-                requirements.lowercase.querySelector('i').className = 'fas fa-check text-success';
-            } else {
-                requirements.lowercase.classList.add('invalid');
-                requirements.lowercase.classList.remove('valid');
-                requirements.lowercase.querySelector('i').className = 'fas fa-circle';
-            }
-            
-            // Vérification du chiffre
-            if (/[0-9]/.test(password)) {
-                requirements.number.classList.add('valid');
-                requirements.number.classList.remove('invalid');
-                requirements.number.querySelector('i').className = 'fas fa-check text-success';
-            } else {
-                requirements.number.classList.add('invalid');
-                requirements.number.classList.remove('valid');
-                requirements.number.querySelector('i').className = 'fas fa-circle';
-            }
-            
-            // Vérification du caractère spécial
-            if (/[^A-Za-z0-9]/.test(password)) {
-                requirements.special.classList.add('valid');
-                requirements.special.classList.remove('invalid');
-                requirements.special.querySelector('i').className = 'fas fa-check text-success';
-            } else {
-                requirements.special.classList.add('invalid');
-                requirements.special.classList.remove('valid');
-                requirements.special.querySelector('i').className = 'fas fa-circle';
-            }
+        // Gestion du menu mobile
+        document.querySelector('.menu-toggle').addEventListener('click', function() {
+            document.querySelector('.sidebar').classList.toggle('active');
         });
 
-        // Validation de la correspondance des mots de passe
-        document.getElementById('confirmer_mot_de_passe').addEventListener('input', function() {
-            const password = document.getElementById('nouveau_mot_de_passe').value;
-            const confirmPassword = this.value;
+        // Fermer le menu en cliquant en dehors
+        document.addEventListener('click', function(e) {
+            const sidebar = document.querySelector('.sidebar');
+            const menuToggle = document.querySelector('.menu-toggle');
             
-            if (password && confirmPassword && password !== confirmPassword) {
-                this.setCustomValidity('Les mots de passe ne correspondent pas');
-            } else {
-                this.setCustomValidity('');
+            if (window.innerWidth <= 768) {
+                if (!sidebar.contains(e.target) && !menuToggle.contains(e.target)) {
+                    sidebar.classList.remove('active');
+                }
             }
         });
     </script>

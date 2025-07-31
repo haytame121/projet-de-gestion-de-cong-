@@ -69,6 +69,8 @@ $historique_solde = $stmt->fetchAll(PDO::FETCH_ASSOC);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="images/LOGO1.png">
+    <link rel="apple-touch-icon" href="images/LOGO1.png">
     <title>Tableau de bord - Historique des congés</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -569,56 +571,308 @@ $historique_solde = $stmt->fetchAll(PDO::FETCH_ASSOC);
             color: #cbd5e1;
             margin-bottom: 20px;
         }
+
+        /* Modern vertical navigation */
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 100vh;
+            width: 280px;
+            background: linear-gradient(145deg, var(--primary-color), var(--primary-dark));
+            padding: 1.5rem;
+            color: white;
+            z-index: 1000;
+            transition: all 0.3s ease;
+            box-shadow: var(--shadow-md);
+        }
+
+        .sidebar-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .sidebar-logo {
+            width: 40px;
+            height: 40px;
+            filter: brightness(0) invert(1);
+        }
+
+        .sidebar-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: white;
+            margin: 0;
+        }
+
+        .nav-menu {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+        .nav-item {
+            margin-bottom: 0.5rem;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            color: rgba(255, 255, 255, 0.8);
+            text-decoration: none;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .nav-link:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+        }
+
+        .nav-link.active {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+
+        .nav-link i {
+            width: 20px;
+            text-align: center;
+        }
+
+        .sidebar-footer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 1.5rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            margin-bottom: 1rem;
+        }
+
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+        }
+
+        .user-info {
+            flex: 1;
+        }
+
+        .user-name {
+            font-weight: 600;
+            margin: 0;
+            font-size: 0.9rem;
+        }
+
+        .user-role {
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+
+        .main-content {
+            margin-left: 280px;
+            padding: 2rem;
+            transition: margin-left 0.3s ease;
+        }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                transform: translateX(-100%);
+            }
+
+            .sidebar.active {
+                transform: translateX(0);
+            }
+
+            .main-content {
+                margin-left: 0;
+            }
+
+            .menu-toggle {
+                display: block;
+            }
+        }
+
+        .menu-toggle {
+            display: none;
+            position: fixed;
+            top: 1rem;
+            left: 1rem;
+            z-index: 1001;
+            background: var(--primary-color);
+            border: none;
+            color: white;
+            padding: 0.5rem;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        /* New styles for filtering */
+        .fade-out {
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .fade-in {
+            opacity: 1;
+            transition: opacity 0.3s ease;
+        }
+        .reset-animation {
+            animation: reset-pulse 0.3s ease;
+        }
+        .rotating {
+            animation: rotate 0.5s ease;
+        }
+        @keyframes reset-pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(0.95); }
+            100% { transform: scale(1); }
+        }
+        @keyframes rotate {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        #resetFilters {
+            transition: all 0.3s ease;
+        }
+        #resetFilters:hover {
+            background-color: #e9ecef;
+            transform: translateY(-2px);
+        }
     </style>
 </head>
 <body>
-    <!-- Modern navigation bar -->
-    <nav class="navbar navbar-expand-lg navbar-dark">
-        <div class="container">
-            <a class="navbar-brand" href="#">
-                <div class="logo-container">
-                    <img src="images/LOGO1.png" alt="Logo" class="logo-img">
-                    <span class="app-title">Système de Gestion des Congés</span>
+    <!-- Vertical Sidebar -->
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <img src="./images/LOGO1.png" alt="Logo" class="sidebar-logo">
+            <h1 class="sidebar-title">Gestion Congés</h1>
                 </div>
-            </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto align-items-center">
+
+        <ul class="nav-menu">
+            <li class="nav-item">
+                <a href="dashbordEmployés.php" class="nav-link active">
+                    <i class="fas fa-home"></i>
+                    <span>Accueil</span>
+                </a>
+            </li>
                     <li class="nav-item">
-                        <a href="profile.php" class="btn-profile">
-                            <i class="fas fa-user-circle"></i>
-                            Mon Profil
+                <a href="demandeCongé.php" class="nav-link">
+                    <i class="fas fa-calendar-plus"></i>
+                    <span>Demander un congé</span>
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a href="logout.php" class="btn-logout">
-                            <i class="fas fa-sign-out-alt"></i>
-                            Déconnexion
+                <a href="profile.php" class="nav-link">
+                    <i class="fas fa-user"></i>
+                    <span>Mon Profil</span>
                         </a>
                     </li>
                 </ul>
-            </div>
-        </div>
-    </nav>
 
+        <div class="sidebar-footer">
+            <div class="user-profile">
+                <div class="user-avatar">
+                    <i class="fas fa-user"></i>
+            </div>
+                <div class="user-info">
+                    <h6 class="user-name"><?= htmlspecialchars($user['nom'] . ' ' . $user['prenom']) ?></h6>
+                    <span class="user-role">Employé</span>
+        </div>
+            </div>
+            <a href="logout.php" class="nav-link">
+                <i class="fas fa-sign-out-alt"></i>
+                <span>Déconnexion</span>
+            </a>
+        </div>
+    </div>
+
+    <button class="menu-toggle">
+        <i class="fas fa-bars"></i>
+    </button>
+
+    <div class="main-content">
     <div class="container mt-4">
         <h2 class="dashboard-header">
             <i class="fas fa-tachometer-alt"></i>
             Tableau de bord employé
         </h2>
+
+            <!-- Employee Information Section -->
+            
         
         <div class="row mb-4">
             <div class="col-md-6">
                 <div class="card card-primary h-100">
                     <div class="card-header">
-                        <i class="fas fa-info-circle"></i>
-                        Informations sur vos congés
+                            <i class="fas fa-user-circle"></i>
+                            Informations personnelles et congés
                     </div>
                     <div class="card-body">
+                            <!-- Informations personnelles -->
+                            <div class="row mb-4">
+                                <div class="col-md-4 text-center mb-3 mb-md-0">
+                                    <div class="avatar-circle mb-3" style="width: 100px; height: 100px; margin: 0 auto;">
+                                        <i class="fas fa-user fa-2x"></i>
+                                    </div>
+                                    <h5 class="mb-1"><?= htmlspecialchars($user['prenom'] . ' ' . $user['nom']) ?></h5>
+                                    <p class="text-muted mb-0"><?= htmlspecialchars($user['poste'] ?? 'Employé') ?></p>
+                                </div>
+                                <div class="col-md-8">
+                                    <div class="info-item mb-3">
+                                        <div class="info-icon">
+                                            <i class="fas fa-id-card"></i>
+                                        </div>
+                                        <div>
+                                            <div class="info-label">Matricule</div>
+                                            <div class="info-value"><?= htmlspecialchars($user['matricule']) ?></div>
+                                        </div>
+                                    </div>
+                                    <div class="info-item mb-3">
+                                        <div class="info-icon">
+                                            <i class="fas fa-envelope"></i>
+                                        </div>
+                                        <div>
+                                            <div class="info-label">Email</div>
+                                            <div class="info-value"><?= htmlspecialchars($user['email']) ?></div>
+                                        </div>
+                                    </div>
+                                    <div class="info-item">
+                                        <div class="info-icon">
+                                            <i class="fas fa-phone"></i>
+                                        </div>
+                                        <div>
+                                            <div class="info-label">Téléphone</div>
+                                            <div class="info-value"><?= htmlspecialchars($user['telephone'] ?? 'Non renseigné') ?></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <hr class="my-4">
+
+                            <!-- Informations sur les congés -->
                         <div class="row">
-                            <div class="col-md-12 col-lg-6">
+                                <div class="col-md-6">
                                 <div class="info-item">
                                     <div class="info-icon">
                                         <i class="fas fa-calendar-check"></i>
@@ -650,18 +904,12 @@ $historique_solde = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 </div>
                             </div>
                             
-                            <div class="col-md-12 col-lg-6">
+                                <div class="col-md-6">
                                 <div class="stats-card mb-4">
                                     <div class="small text-muted mb-1">Solde actuel</div>
                                     <div class="badge-counter">
-                                        <?= htmlspecialchars($infos_employe['solde']) ?> <small>jours</small>
+                                        <?php echo $infos_employe['solde'] ?> <small>jours</small>
                                     </div>
-                                </div>
-                                
-                                <div class="bonus-badge">
-                                    <i class="fas fa-plus-circle"></i>
-                                    <span class="bonus-label">Bonus mensuel</span>
-                                    <span class="bonus-value">1.5 jours</span>
                                 </div>
                                 
                                 <?php if ($bonus_anciennete > 0): ?>
@@ -741,6 +989,42 @@ $historique_solde = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 Nouvelle demande
             </a>
         </div>
+
+            <!-- Filtres et recherche -->
+            <div class="card mb-4">
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <div class="input-group">
+                                <span class="input-group-text">
+                                    <i class="fas fa-search"></i>
+                                </span>
+                                <input type="text" class="form-control" id="searchInput" placeholder="Rechercher...">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <select class="form-select" id="statusFilter">
+                                <option value="">Tous les statuts</option>
+                                <option value="en_attente">En attente</option>
+                                <option value="approuve">Validé</option>
+                                <option value="refuse">Refusé</option>
+                                <option value="annule">Annulé</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <select class="form-select" id="dateSort">
+                                <option value="recent">Plus récent</option>
+                                <option value="ancien">Plus ancien</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <button class="btn btn-outline-secondary w-100" id="resetFilters">
+                                <i class="fas fa-redo"></i> Réinitialiser
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         
         <?php if (empty($conges)): ?>
             <div class="card">
@@ -902,11 +1186,26 @@ $historique_solde = $stmt->fetchAll(PDO::FETCH_ASSOC);
             <p class="mb-0">&copy; 2025 Système de Gestion des Congés | Tous droits réservés</p>
         </div>
     </footer>
+    </div>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
     $(document).ready(function() {
+        // Toggle sidebar on mobile
+        $('.menu-toggle').click(function() {
+            $('.sidebar').toggleClass('active');
+        });
+
+        // Close sidebar when clicking outside on mobile
+        $(document).click(function(e) {
+            if ($(window).width() <= 768) {
+                if (!$(e.target).closest('.sidebar, .menu-toggle').length) {
+                    $('.sidebar').removeClass('active');
+                }
+            }
+        });
+
         // Add animation effects
         $('.card').addClass('animate__animated animate__fadeIn');
         
@@ -931,12 +1230,124 @@ $historique_solde = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     $(this).text(Math.ceil(now));
                 },
                 complete: function() {
-                    // Add the "jours" text back after animation
                     let currentText = $(this).text();
                     $(this).html(currentText + ' <small>jours</small>');
                 }
             });
         });
+
+        // Gestion des filtres et de la recherche améliorée
+        const $table = $('.table');
+        const $rows = $table.find('tbody tr');
+        const $searchInput = $('#searchInput');
+        const $statusFilter = $('#statusFilter');
+        const $dateSort = $('#dateSort');
+        const $resetButton = $('#resetFilters');
+
+        function filterTable() {
+            const searchTerm = $searchInput.val().toLowerCase();
+            const statusFilter = $statusFilter.val();
+            const dateSort = $dateSort.val();
+
+            // Ajouter une classe pour l'animation de fade-out
+            $rows.addClass('fade-out');
+
+            setTimeout(() => {
+                $rows.each(function() {
+                    const $row = $(this);
+                    const text = $row.text().toLowerCase();
+                    const status = $row.find('.status-badge').attr('class').split(' ')[1];
+                    const date = new Date($row.find('td:eq(1)').text().split('/').reverse().join('-'));
+                    
+                    const matchesSearch = text.includes(searchTerm);
+                    const matchesStatus = !statusFilter || status === statusFilter;
+                    
+                    if (matchesSearch && matchesStatus) {
+                        $row.show();
+                    } else {
+                        $row.hide();
+                    }
+                });
+
+                // Tri par date
+                const $visibleRows = $rows.filter(':visible').get();
+                $visibleRows.sort(function(a, b) {
+                    const dateA = new Date($(a).find('td:eq(1)').text().split('/').reverse().join('-'));
+                    const dateB = new Date($(b).find('td:eq(1)').text().split('/').reverse().join('-'));
+                    return dateSort === 'recent' ? dateB - dateA : dateA - dateB;
+                });
+
+                $table.find('tbody').empty().append($visibleRows);
+                
+                // Ajouter une classe pour l'animation de fade-in
+                $rows.removeClass('fade-out').addClass('fade-in');
+            }, 300);
+        }
+
+        // Événements pour les filtres avec debounce
+        let searchTimeout;
+        $searchInput.on('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(filterTable, 300);
+        });
+
+        $statusFilter.on('change', filterTable);
+        $dateSort.on('change', filterTable);
+
+        // Réinitialisation améliorée des filtres
+        $resetButton.on('click', function() {
+            // Animation du bouton
+            $(this).addClass('rotating');
+            
+            // Réinitialiser les valeurs avec animation
+            $searchInput.val('').addClass('reset-animation');
+            $statusFilter.val('').addClass('reset-animation');
+            $dateSort.val('recent').addClass('reset-animation');
+            
+            // Appliquer les filtres après un court délai
+            setTimeout(() => {
+                filterTable();
+                // Supprimer les classes d'animation
+                $('.reset-animation').removeClass('reset-animation');
+                $(this).removeClass('rotating');
+            }, 300);
+        });
+
+        // Ajouter des styles CSS pour les animations
+        $('<style>')
+            .text(`
+                .fade-out {
+                    opacity: 0;
+                    transition: opacity 0.3s ease;
+                }
+                .fade-in {
+                    opacity: 1;
+                    transition: opacity 0.3s ease;
+                }
+                .reset-animation {
+                    animation: reset-pulse 0.3s ease;
+                }
+                .rotating {
+                    animation: rotate 0.5s ease;
+                }
+                @keyframes reset-pulse {
+                    0% { transform: scale(1); }
+                    50% { transform: scale(0.95); }
+                    100% { transform: scale(1); }
+                }
+                @keyframes rotate {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+                #resetFilters {
+                    transition: all 0.3s ease;
+                }
+                #resetFilters:hover {
+                    background-color: #e9ecef;
+                    transform: translateY(-2px);
+                }
+            `)
+            .appendTo('head');
     });
     </script>
 </body>

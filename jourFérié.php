@@ -171,6 +171,8 @@ $mois_liste = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestion des Jours Fériés</title>
+    <link rel="icon" type="image/png" href="images/LOGO1.png">
+    <link rel="apple-touch-icon" href="images/LOGO1.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -249,7 +251,7 @@ $mois_liste = [
         
         .alert {
             border-radius: var(--border-radius);
-            font-weight: 500;
+            margin-bottom: 1rem;
         }
         
         .form-control, .form-select {
@@ -345,229 +347,218 @@ $mois_liste = [
             border-radius: 50%;
             padding: 0;
         }
+        
+        .main-container {
+            margin-left: 300px; /* Ajustement de la marge à gauche pour le menu */
+            padding: 20px;
+            transition: margin-left 0.3s ease;
+        }
+        
+        @media (max-width: 768px) {
+            .main-container {
+                margin-left: 0;
+            }
+        }
     </style>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark">
-        <div class="container">
-            <a class="navbar-brand" href="#">
-                <i class="fas fa-calendar-alt me-2"></i>
-                Gestion des Jours Fériés
-            </a>
-            <div class="navbar-text text-white d-none d-md-block me-3">
-                <i class="fas fa-user-circle me-1"></i>
-                <?php echo htmlspecialchars($user['prenom'] . ' ' . $user['nom']); ?>
-            </div>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <div class="ms-auto">
-                    <a href="interfaceRh.php" class="btn btn-outline-light me-2">
-                        <i class="fas fa-arrow-left me-1"></i> Interface RH
-                    </a>
-                    <a href="logout.php" class="btn btn-light">
-                        <i class="fas fa-sign-out-alt me-1"></i> Déconnexion
-                    </a>
-                </div>
-            </div>
-        </div>
-    </nav>
-
-    <div class="container py-4">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <h1 class="page-title mb-0">
-                <i class="fas fa-calendar-check me-2"></i>
-                Gestion des Jours Fériés
-            </h1>
-        </div>
-        
-        <?php if ($error): ?>
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <i class="fas fa-exclamation-circle me-2"></i>
-                <?php echo htmlspecialchars($error); ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-            </div>
-        <?php endif; ?>
-        
-        <?php if ($success): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <i class="fas fa-check-circle me-2"></i>
-                <?php echo htmlspecialchars($success); ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-            </div>
-        <?php endif; ?>
-
-        <div class="row g-4">
-            <div class="col-lg-5">
-                <div class="card">
-                    <div class="card-header">
-                        <h4><i class="fas fa-plus-circle me-2"></i>Ajouter un jour férié</h4>
-                    </div>
-                    <div class="card-body">
-                        <form method="POST" id="addHolidayForm">
-                            <input type="hidden" name="action" value="ajouter">
-                            
-                            <div class="mb-3">
-                                <label for="nom_jour_ferie" class="form-label required-field">Nom du jour férié</label>
-                                <input type="text" class="form-control" id="nom_jour_ferie" name="nom_jour_ferie" required>
-                            </div>
-                            
-                            <div class="row mb-3">
-                                <div class="col-md-6">
-                                    <label for="jour" class="form-label required-field">Jour</label>
-                                    <input type="number" class="form-control" id="jour" name="jour" min="1" max="31" required>
-                                </div>
-                                <div class="col-md-6">
-                                    <label for="mois" class="form-label required-field">Mois</label>
-                                    <select class="form-select" id="mois" name="mois" required>
-                                        <option value="">Sélectionnez</option>
-                                        <?php foreach ($mois_liste as $num => $nom): ?>
-                                            <option value="<?php echo $num; ?>"><?php echo htmlspecialchars($nom); ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                            </div>
-                            
-                            <div class="mb-3">
-                                <label for="annee" class="form-label" id="annee_label">Année</label>
-                                <input type="number" class="form-control" id="annee" name="annee" min="2000" max="2100">
-                                <div class="form-text text-muted">Laisser vide si le jour férié est récurrent</div>
-                            </div>
-                            
-                            <div class="mb-3">
-                                <label for="type_jour_ferie" class="form-label required-field">Type de jour férié</label>
-                                <select class="form-select" id="type_jour_ferie" name="type_jour_ferie" required>
-                                    <option value="Férié">Férié</option>
-                                    <option value="Férié national">Férié national</option>
-                                    <option value="Férié religieux">Férié religieux</option>
-                                    <option value="Férié local">Férié local</option>
-                                    <option value="RTT obligatoire">RTT obligatoire</option>
-                                </select>
-                            </div>
-                            
-                            <div class="mb-4 form-check">
-                                <input type="checkbox" class="form-check-input" id="est_recurrent" name="est_recurrent">
-                                <label class="form-check-label" for="est_recurrent">
-                                    <i class="fas fa-sync-alt me-1"></i>
-                                    Jour férié récurrent (chaque année)
-                                </label>
-                            </div>
-                            
-                            <button type="submit" class="btn btn-primary btn-lg w-100">
-                                <i class="fas fa-plus-circle me-2"></i>
-                                Ajouter le jour férié
-                            </button>
-                        </form>
-                    </div>
-                </div>
+<body class="bg-light">
+    <?php include 'menu.php'; ?>
+    <div class="main-container">
+        <div class="container-fluid">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1 class="page-title mb-0">
+                    <i class="fas fa-calendar-check me-2"></i>
+                    Gestion des Jours Fériés
+                </h1>
             </div>
             
-            <div class="col-lg-7">
-                <div class="card">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h4><i class="fas fa-list me-2"></i>Liste des jours fériés</h4>
-                        <span class="badge bg-primary"><?php echo $total_jours_feries; ?> jours</span>
+            <?php if ($error): ?>
+                <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                    <i class="fas fa-exclamation-circle me-2"></i>
+                    <?php echo htmlspecialchars($error); ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            <?php endif; ?>
+            
+            <?php if ($success): ?>
+                <div class="alert alert-success alert-dismissible fade show" role="alert">
+                    <i class="fas fa-check-circle me-2"></i>
+                    <?php echo htmlspecialchars($success); ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            <?php endif; ?>
+
+            <div class="row g-4">
+                <div class="col-lg-5">
+                    <div class="card">
+                        <div class="card-header">
+                            <h4><i class="fas fa-plus-circle me-2"></i>Ajouter un jour férié</h4>
+                        </div>
+                        <div class="card-body">
+                            <form method="POST" id="addHolidayForm">
+                                <input type="hidden" name="action" value="ajouter">
+                                
+                                <div class="mb-3">
+                                    <label for="nom_jour_ferie" class="form-label required-field">Nom du jour férié</label>
+                                    <input type="text" class="form-control" id="nom_jour_ferie" name="nom_jour_ferie" required>
+                                </div>
+                                
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <label for="jour" class="form-label required-field">Jour</label>
+                                        <input type="number" class="form-control" id="jour" name="jour" min="1" max="31" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="mois" class="form-label required-field">Mois</label>
+                                        <select class="form-select" id="mois" name="mois" required>
+                                            <option value="">Sélectionnez</option>
+                                            <?php foreach ($mois_liste as $num => $nom): ?>
+                                                <option value="<?php echo $num; ?>"><?php echo htmlspecialchars($nom); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <div class="mb-3">
+                                    <label for="annee" class="form-label" id="annee_label">Année</label>
+                                    <input type="number" class="form-control" id="annee" name="annee" min="2000" max="2100">
+                                    <div class="form-text text-muted">Laisser vide si le jour férié est récurrent</div>
+                                </div>
+                                
+                                <div class="mb-3">
+                                    <label for="type_jour_ferie" class="form-label required-field">Type de jour férié</label>
+                                    <select class="form-select" id="type_jour_ferie" name="type_jour_ferie" required>
+                                        <option value="Férié">Férié</option>
+                                        <option value="Férié national">Férié national</option>
+                                        <option value="Férié religieux">Férié religieux</option>
+                                        <option value="Férié local">Férié local</option>
+                                        <option value="RTT obligatoire">RTT obligatoire</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="mb-4 form-check">
+                                    <input type="checkbox" class="form-check-input" id="est_recurrent" name="est_recurrent">
+                                    <label class="form-check-label" for="est_recurrent">
+                                        <i class="fas fa-sync-alt me-1"></i>
+                                        Jour férié récurrent (chaque année)
+                                    </label>
+                                </div>
+                                
+                                <button type="submit" class="btn btn-primary btn-lg w-100">
+                                    <i class="fas fa-plus-circle me-2"></i>
+                                    Ajouter le jour férié
+                                </button>
+                            </form>
+                        </div>
                     </div>
-                    <div class="card-body">
-                        <?php if (empty($jours_feries)): ?>
-                            <div class="alert alert-info">
-                                <i class="fas fa-info-circle me-2"></i>
-                                Aucun jour férié n'a été défini.
-                            </div>
-                        <?php else: ?>
-                            <div class="table-responsive">
-                                <table class="table table-hover">
-                                    <thead>
-                                        <tr>
-                                            <th><i class="fas fa-calendar me-1"></i> Date</th>
-                                            <th><i class="fas fa-tag me-1"></i> Nom</th>
-                                            <th><i class="fas fa-info-circle me-1"></i> Type</th>
-                                            <th><i class="fas fa-sync-alt me-1"></i> Récurrence</th>
-                                            <th class="text-center"><i class="fas fa-cog me-1"></i> Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php foreach ($jours_feries as $jour_ferie): ?>
+                </div>
+                
+                <div class="col-lg-7">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h4><i class="fas fa-list me-2"></i>Liste des jours fériés</h4>
+                            <span class="badge bg-primary"><?php echo $total_jours_feries; ?> jours</span>
+                        </div>
+                        <div class="card-body">
+                            <?php if (empty($jours_feries)): ?>
+                                <div class="alert alert-info">
+                                    <i class="fas fa-info-circle me-2"></i>
+                                    Aucun jour férié n'a été défini.
+                                </div>
+                            <?php else: ?>
+                                <div class="table-responsive">
+                                    <table class="table table-hover">
+                                        <thead>
                                             <tr>
-                                                <td>
-                                                    <span class="fw-medium">
-                                                        <?php 
-                                                            echo htmlspecialchars($jour_ferie['jour'] . ' ' . 
-                                                                $mois_liste[$jour_ferie['mois']]);
-                                                            if (!$jour_ferie['est_recurrent'] && isset($jour_ferie['annee']) && $jour_ferie['annee']) {
-                                                                echo ' ' . htmlspecialchars($jour_ferie['annee']);
-                                                            }
-                                                        ?>
-                                                    </span>
-                                                </td>
-                                                <td><?php echo htmlspecialchars($jour_ferie['nom_jour_ferie']); ?></td>
-                                                <td>
-                                                    <?php 
-                                                        $type_classes = [
-                                                            'Férié' => 'bg-primary',
-                                                            'Férié national' => 'bg-info',
-                                                            'Férié religieux' => 'bg-warning',
-                                                            'Férié local' => 'bg-secondary',
-                                                            'RTT obligatoire' => 'bg-danger'
-                                                        ];
-                                                        $badge_class = isset($type_classes[$jour_ferie['type_jour_ferie']]) ? 
-                                                            $type_classes[$jour_ferie['type_jour_ferie']] : 'bg-primary';
-                                                    ?>
-                                                    <span class="badge <?php echo $badge_class; ?>">
-                                                        <?php echo htmlspecialchars($jour_ferie['type_jour_ferie']); ?>
-                                                    </span>
-                                                </td>
-                                                <td>
-                                                    <?php if ($jour_ferie['est_recurrent']): ?>
-                                                        <span class="badge bg-success">
-                                                            <i class="fas fa-check-circle me-1"></i> Récurrent
-                                                        </span>
-                                                    <?php else: ?>
-                                                        <span class="badge bg-secondary">
-                                                            <i class="fas fa-calendar-day me-1"></i> Spécifique
-                                                        </span>
-                                                    <?php endif; ?>
-                                                </td>
-                                                <td class="text-center">
-                                                    <button type="button" class="btn btn-primary btn-sm me-2" 
-                                                            data-bs-toggle="modal" 
-                                                            data-bs-target="#modifierModal<?= $jour_ferie['id'] ?>">
-                                                        <i class="fas fa-edit"></i>
-                                                    </button>
-                                                    <form method="POST" style="display: inline;">
-                                                        <input type="hidden" name="action" value="supprimer">
-                                                        <input type="hidden" name="id" value="<?= $jour_ferie['id'] ?>">
-                                                        <button type="submit" class="btn btn-danger btn-sm" 
-                                                                onclick="return confirm('Êtes-vous sûr de vouloir supprimer ce jour férié?')">
-                                                            <i class="fas fa-trash-alt"></i>
-                                                        </button>
-                                                    </form>
-                                                </td>
+                                                <th><i class="fas fa-calendar me-1"></i> Date</th>
+                                                <th><i class="fas fa-tag me-1"></i> Nom</th>
+                                                <th><i class="fas fa-info-circle me-1"></i> Type</th>
+                                                <th><i class="fas fa-sync-alt me-1"></i> Récurrence</th>
+                                                <th class="text-center"><i class="fas fa-cog me-1"></i> Actions</th>
                                             </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
-                            </div>
-                        <?php endif; ?>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($jours_feries as $jour_ferie): ?>
+                                                <tr>
+                                                    <td>
+                                                        <span class="fw-medium">
+                                                            <?php 
+                                                                echo htmlspecialchars($jour_ferie['jour'] . ' ' . 
+                                                                    $mois_liste[$jour_ferie['mois']]);
+                                                                if (!$jour_ferie['est_recurrent'] && isset($jour_ferie['annee']) && $jour_ferie['annee']) {
+                                                                    echo ' ' . htmlspecialchars($jour_ferie['annee']);
+                                                                }
+                                                            ?>
+                                                        </span>
+                                                    </td>
+                                                    <td><?php echo htmlspecialchars($jour_ferie['nom_jour_ferie']); ?></td>
+                                                    <td>
+                                                        <?php 
+                                                            $type_classes = [
+                                                                'Férié' => 'bg-primary',
+                                                                'Férié national' => 'bg-info',
+                                                                'Férié religieux' => 'bg-warning',
+                                                                'Férié local' => 'bg-secondary',
+                                                                'RTT obligatoire' => 'bg-danger'
+                                                            ];
+                                                            $badge_class = isset($type_classes[$jour_ferie['type_jour_ferie']]) ? 
+                                                                $type_classes[$jour_ferie['type_jour_ferie']] : 'bg-primary';
+                                                        ?>
+                                                        <span class="badge <?php echo $badge_class; ?>">
+                                                            <?php echo htmlspecialchars($jour_ferie['type_jour_ferie']); ?>
+                                                        </span>
+                                                    </td>
+                                                    <td>
+                                                        <?php if ($jour_ferie['est_recurrent']): ?>
+                                                            <span class="badge bg-success">
+                                                                <i class="fas fa-check-circle me-1"></i> Récurrent
+                                                            </span>
+                                                        <?php else: ?>
+                                                            <span class="badge bg-secondary">
+                                                                <i class="fas fa-calendar-day me-1"></i> Spécifique
+                                                            </span>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <button type="button" class="btn btn-primary btn-sm me-2" 
+                                                                data-bs-toggle="modal" 
+                                                                data-bs-target="#modifierModal<?= $jour_ferie['id'] ?>">
+                                                            <i class="fas fa-edit"></i>
+                                                        </button>
+                                                        <form method="POST" style="display: inline;">
+                                                            <input type="hidden" name="action" value="supprimer">
+                                                            <input type="hidden" name="id" value="<?= $jour_ferie['id'] ?>">
+                                                            <button type="submit" class="btn btn-danger btn-sm" 
+                                                                    onclick="return confirm('Êtes-vous sûr de vouloir supprimer ce jour férié?')">
+                                                                <i class="fas fa-trash-alt"></i>
+                                                            </button>
+                                                        </form>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <?php endif; ?>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
 
-        <div class="alert alert-info mt-3">
-            <div class="row">
-                <div class="col-md-4">
-                    <i class="fas fa-calendar-check me-2"></i>
-                    Total des jours fériés: <strong><?php echo $total_jours_feries; ?></strong>
-                </div>
-                <div class="col-md-4">
-                    <i class="fas fa-sync-alt me-2"></i>
-                    Jours fériés récurrents: <strong><?php echo $jours_recurrents; ?></strong>
-                </div>
-                <div class="col-md-4">
-                    <i class="fas fa-calendar-day me-2"></i>
-                    Jours fériés spécifiques: <strong><?php echo $jours_specifiques; ?></strong>
+            <div class="alert alert-info mt-3">
+                <div class="row">
+                    <div class="col-md-4">
+                        <i class="fas fa-calendar-check me-2"></i>
+                        Total des jours fériés: <strong><?php echo $total_jours_feries; ?></strong>
+                    </div>
+                    <div class="col-md-4">
+                        <i class="fas fa-sync-alt me-2"></i>
+                        Jours fériés récurrents: <strong><?php echo $jours_recurrents; ?></strong>
+                    </div>
+                    <div class="col-md-4">
+                        <i class="fas fa-calendar-day me-2"></i>
+                        Jours fériés spécifiques: <strong><?php echo $jours_specifiques; ?></strong>
+                    </div>
                 </div>
             </div>
         </div>

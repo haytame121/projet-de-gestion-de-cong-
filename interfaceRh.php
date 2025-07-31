@@ -1,7 +1,7 @@
 <?php
 // RH_interface.php
 session_start();
-require 'configue.php';
+require_once 'configue.php';
 
 // Fonction pour vérifier si un type de congé déduit du solde
 function typeCongeDeduitSolde($type_conge) {
@@ -14,15 +14,26 @@ function typeCongeDeduitSolde($type_conge) {
     return !in_array($type_conge, $types_sans_deduction);
 }
 
-// Vérification de la session
-if (!isset($_SESSION['users']) || $_SESSION['users']['type_user'] != 'RH') {
+// Vérifier si l'utilisateur est connecté et est de type RH
+if (!isset($_SESSION['users']) || $_SESSION['users']['type_user'] !== 'RH') {
     header('Location: login.php');
-    exit;
+    exit();
 }
 
 $user = $_SESSION['users'];
 $error = '';
 $success = '';
+
+// Récupérer les statistiques
+$stmt = $pdo->query("
+    SELECT 
+        COUNT(*) as total_demandes,
+        SUM(CASE WHEN status = 'en_attente' THEN 1 ELSE 0 END) as en_attente,
+        SUM(CASE WHEN status = 'approuve' THEN 1 ELSE 0 END) as approuve,
+        SUM(CASE WHEN status = 'refuse' THEN 1 ELSE 0 END) as refuse
+    FROM conge
+");
+$stats = $stmt->fetch();
 
 // Traitement des actions sur les demandes
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -47,7 +58,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception("Demande de congé non trouvée");
         }
 
-        if ($action == 'refuser') {
+        if ($action == 'accepter') {
+            // Vérifier si le congé n'est pas déjà validé ou refusé
+            if ($conge['status'] !== 'en_attente') {
+                throw new Exception("Cette demande a déjà été traitée");
+            }
+
+            // Calculer la durée du congé
+            $date_debut = new DateTime($conge['date_debut']);
+            $date_fin = new DateTime($conge['date_fin']);
+            $duree = $date_debut->diff($date_fin)->days + 1;
+
+            // Vérifier si le type de congé déduit du solde
+            if (typeCongeDeduitSolde($conge['type_congé'])) {
+                // Vérifier si l'employé a assez de jours de congé
+                if ($conge['solde'] < $duree) {
+                    throw new Exception("L'employé n'a pas assez de jours de congé disponibles");
+                }
+
+                // Mettre à jour le solde de l'employé
+                $nouveau_solde = $conge['solde'] - $duree;
+                $stmt = $pdo->prepare("
+                    UPDATE users 
+                    SET solde = ? 
+                    WHERE matricule = ?
+                ");
+                $stmt->execute([$nouveau_solde, $conge['matricule']]);
+
+                // Enregistrer l'historique du solde
+                $stmt = $pdo->prepare("
+                    INSERT INTO historique_solde (id_user, solde_avant, solde_apres, type_update, date_update)
+                    VALUES (?, ?, ?, 'conges', NOW())
+                ");
+                $stmt->execute([$conge['matricule'], $conge['solde'], $nouveau_solde]);
+            }
+
+            // Mettre à jour le statut du congé
+            $stmt = $pdo->prepare("
+                UPDATE conge 
+                SET status = 'approuve',
+                    date_validation = NOW(),
+                    nom_responsable = ?,
+                    solde_avant = ?,
+                    solde_apres = ?
+                WHERE idconge = ?
+            ");
+            $stmt->execute([
+                $user['nom'],
+                $conge['solde'],
+                isset($nouveau_solde) ? $nouveau_solde : $conge['solde'],
+                $id
+            ]);
+
+            $pdo->commit();
+            $success = "La demande a été acceptée avec succès";
+        }
+        else if ($action == 'refuser') {
             // Vérifier si le congé n'est pas déjà validé ou refusé
             if ($conge['status'] !== 'en_attente') {
                 throw new Exception("Cette demande a déjà été traitée");
@@ -71,34 +137,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ");
             $stmt->execute([$user['nom'], $justification, $id]);
 
-        // Valider la transaction
         $pdo->commit();
             $success = "La demande a été refusée avec succès";
         }
-
     } catch (Exception $e) {
-        // Annuler la transaction en cas d'erreur
-        if ($pdo->inTransaction()) {
             $pdo->rollBack();
-        }
         $error = $e->getMessage();
     }
 }
 
-// Récupérer toutes les demandes de congés avec les informations utilisateur
+// Récupérer les demandes en attente
 $stmt = $pdo->prepare("
-    SELECT c.*, u.nom, u.prenom, u.poste,
+    SELECT c.*, u.nom, u.prenom, u.poste, u.photo, u.matricule, u.solde as solde_actuel,
            DATEDIFF(c.date_fin, c.date_debut) + 1 as duree_totale
     FROM conge c 
     JOIN users u ON c.matricule = u.matricule 
-    ORDER BY 
-        CASE 
-            WHEN c.status = 'en_attente' THEN 1
-            WHEN c.status = 'approuve' THEN 2
-            WHEN c.status = 'refuse' THEN 3
-            ELSE 4
-        END,
-        c.datedemande DESC
+    WHERE c.status = 'en_attente'
+    ORDER BY c.datedemande DESC
 ");
 $stmt->execute();
 $conges = $stmt->fetchAll();
@@ -109,461 +164,404 @@ $conges = $stmt->fetchAll();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Interface RH - Gestion des Congés</title>
+    <title>Interface RH - Tableau de bord</title>
+    <link rel="icon" type="image/png" href="images/LOGO1.png">
+    <link rel="apple-touch-icon" href="images/LOGO1.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root {
             --primary-color: #1a4c8b;
-            --primary-dark: #0f3b6f;
-            --primary-light: #3371c3;
-            --accent-color: #d4af37;
+            --secondary-color: #0f3b6f;
+            --accent-color: #4CAF50;
+            --warning-color: #ffc107;
+            --danger-color: #dc3545;
+            --success-color: #28a745;
             --light-bg: #f8f9fa;
-            --sidebar-width: 260px;
-            --header-height: 60px;
             --card-shadow: 0 4px 12px rgba(0,0,0,0.08);
-            --transition-speed: 0.3s;
         }
         
         body {
-            font-family: 'Poppins', 'Segoe UI', sans-serif;
             background-color: #f0f3f8;
-            color: #333;
-            margin: 0;
-            padding: 0;
+            font-family: 'Poppins', sans-serif;
         }
-        
-        /* Header */
-        .header {
-            height: var(--header-height);
-            background: linear-gradient(135deg, var(--primary-color) 0%, var(--primary-dark) 100%);
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            z-index: 100;
-            display: flex;
-            align-items: center;
-            padding: 0 20px;
-            justify-content: space-between;
+
+        .main-content {
+            margin-left: 280px;
+            padding: 2rem;
+            transition: margin-left 0.3s ease;
         }
-        
-        .logo-container {
-            display: flex;
-            align-items: center;
+
+        @media (max-width: 768px) {
+            .main-content {
+                margin-left: 0;
+            }
         }
-        
-        .logo {
-            height: 40px;
-            margin-right: 15px;
-        }
-        
-        .app-title {
+
+        .dashboard-header {
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
             color: white;
-            font-size: 1.4rem;
-            font-weight: 600;
-            margin: 0;
+            padding: 2rem;
+            border-radius: 15px;
+            margin-bottom: 2rem;
+            box-shadow: var(--card-shadow);
         }
-        
-        .header-actions {
-            display: flex;
-            align-items: center;
+
+        .stats-card {
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: var(--card-shadow);
+            transition: transform 0.3s ease;
         }
-        
-        .user-info {
-            color: white;
-            margin-right: 20px;
-            display: flex;
-            align-items: center;
+
+        .stats-card:hover {
+            transform: translateY(-5px);
         }
-        
-        .user-avatar {
-            width: 35px;
-            height: 35px;
-            border-radius: 50%;
-            background-color: rgba(255,255,255,0.2);
+
+        .stats-icon {
+            width: 50px;
+            height: 50px;
+            border-radius: 12px;
             display: flex;
             align-items: center;
             justify-content: center;
-            margin-right: 10px;
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
         }
-        
-        .header-btn {
-            background-color: rgba(255,255,255,0.15);
-            color: white;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 6px;
-            margin-left: 10px;
-            transition: all 0.2s;
-            font-weight: 500;
-            text-decoration: none;
-            display: flex;
-            align-items: center;
-        }
-        
-        .header-btn:hover {
-            background-color: rgba(255,255,255,0.25);
-            color: white;
-        }
-        
-        .header-btn i {
-            margin-right: 6px;
-        }
-        
-        .logout-btn {
-            background-color: rgba(255,255,255,0.9);
-            color: var(--primary-color);
-        }
-        
-        .logout-btn:hover {
-            background-color: white;
-            color: var(--primary-dark);
-        }
-        
-        /* Main container */
-        .main-container {
-            margin-top: calc(var(--header-height) + 20px);
-            padding: 20px;
-        }
-        
-        .page-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 25px;
-        }
-        
-        .page-title {
-            font-size: 1.8rem;
+
+        .stats-value {
+            font-size: 2rem;
             font-weight: 600;
-            color: var(--primary-dark);
-            margin: 0;
+            margin-bottom: 0.5rem;
         }
-        
-        /* Card styles */
-        .card {
-            background-color: white;
-            border-radius: 10px;
-            box-shadow: var(--card-shadow);
-            border: none;
-            margin-bottom: 25px;
+
+        .stats-label {
+            color: #6c757d;
+            font-size: 0.9rem;
         }
-        
-        .card-header {
-            background-color: white;
-            border-bottom: 1px solid rgba(0,0,0,0.1);
-            padding: 20px;
-            font-weight: 600;
-            color: var(--primary-dark);
-            border-top-left-radius: 10px !important;
-            border-top-right-radius: 10px !important;
-        }
-        
-        .card-body {
-            padding: 20px;
-        }
-        
-        /* Alert styles */
-        .alert {
-            border-radius: 8px;
-            padding: 16px;
-            margin-bottom: 25px;
-            border-left: 4px solid;
-        }
-        
-        .alert-success {
-            background-color: #e6f7e9;
-            border-color: #28a745;
-            color: #1e7e34;
-        }
-        
-        .alert-danger {
-            background-color: #f8d7da;
-            border-color: #dc3545;
-            color: #721c24;
-        }
-        
-        .alert i {
-            margin-right: 10px;
-        }
-        
-        /* Table styling */
+
         .table-container {
-            overflow-x: auto;
-            border-radius: 10px;
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
             box-shadow: var(--card-shadow);
-        }
-        
-        .table {
-            width: 100%;
-            margin-bottom: 0;
-            color: #212529;
-            border-collapse: collapse;
-        }
-        
-        .table thead {
-            background: linear-gradient(135deg, var(--primary-color) 0%, var(--primary-dark) 100%);
-            color: white;
         }
         
         .table thead th {
-            padding: 16px;
-            font-weight: 600;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
             border: none;
-            white-space: nowrap;
-        }
-        
-        .table tbody tr {
-            transition: background-color 0.2s;
+            padding: 1rem;
         }
         
         .table tbody tr:hover {
             background-color: rgba(0,0,0,0.02);
         }
         
-        .table tbody td {
-            padding: 16px;
-            vertical-align: middle;
-            border-top: 1px solid #e9ecef;
-        }
-        
-        /* Badge styling */
-        .badge {
-            padding: 8px 12px;
-            font-weight: 500;
-            border-radius: 30px;
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
             font-size: 0.8rem;
-        }
-        
-        .bg-success {
-            background-color: #28a745 !important;
-        }
-        
-        .bg-danger {
-            background-color: #dc3545 !important;
-        }
-        
-        .bg-warning {
-            background-color: #ffc107 !important;
-            color: #212529;
-        }
-        
-        .bg-secondary {
-            background-color: #6c757d !important;
-        }
-        
-        /* Button styling */
-        .btn {
-            padding: 8px 16px;
-            border-radius: 6px;
             font-weight: 500;
-            transition: all 0.2s;
         }
-        
-        .btn-success {
-            background-color: #28a745;
-            border-color: #28a745;
+
+        .status-en-attente {
+            background-color: rgba(255, 193, 7, 0.1);
+            color: var(--warning-color);
         }
-        
-        .btn-success:hover {
-            background-color: #218838;
-            border-color: #1e7e34;
+
+        .status-approuve {
+            background-color: rgba(40, 167, 69, 0.1);
+            color: var(--success-color);
         }
-        
-        .btn-danger {
-            background-color: #dc3545;
-            border-color: #dc3545;
+
+        .status-refuse {
+            background-color: rgba(220, 53, 69, 0.1);
+            color: var(--danger-color);
         }
-        
-        .btn-danger:hover {
-            background-color: #c82333;
-            border-color: #bd2130;
+
+        .btn-action {
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            font-weight: 500;
+            transition: all 0.3s ease;
         }
-        
-        .btn-secondary {
-            background-color: #6c757d;
-            border-color: #6c757d;
+
+        .btn-action:hover {
+            transform: translateY(-2px);
         }
-        
-        .btn-secondary:hover {
-            background-color: #5a6268;
-            border-color: #545b62;
+
+        .search-box {
+            position: relative;
+            margin-bottom: 2rem;
         }
-        
-        .btn i {
-            margin-right: 5px;
+
+        .search-box input {
+            padding-left: 3rem;
+            border-radius: 12px;
+            border: 1px solid #e0e0e0;
+            box-shadow: var(--card-shadow);
         }
-        
-        /* Modal styling */
-        .modal-content {
-            border-radius: 10px;
-            border: none;
-            box-shadow: 0 5px 20px rgba(0,0,0,0.15);
+
+        .search-box i {
+            position: absolute;
+            left: 1rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #6c757d;
         }
-        
-        .modal-header {
-            background-color: var(--primary-color);
+
+        /* Modern vertical navigation */
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 100vh;
+            width: 280px;
+            background: linear-gradient(145deg, var(--primary-color), var(--secondary-color));
+            padding: 1.5rem;
             color: white;
-            border-top-left-radius: 10px;
-            border-top-right-radius: 10px;
-            border-bottom: none;
-            padding: 20px;
+            z-index: 1000;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
         }
-        
-        .modal-header .btn-close {
+
+        .sidebar-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .sidebar-logo {
+            width: 40px;
+            height: 40px;
             filter: brightness(0) invert(1);
+        }
+
+        .sidebar-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: white;
+            margin: 0;
+        }
+
+        .nav-menu {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .nav-item {
+            margin-bottom: 0.5rem;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            color: rgba(255, 255, 255, 0.8);
+            text-decoration: none;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .nav-link:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: white;
+            transform: translateX(5px);
+        }
+
+        .nav-link.active {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .nav-link i {
+            width: 20px;
+            text-align: center;
+        }
+
+        .sidebar-footer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 1.5rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .user-profile {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+        }
+
+        .user-info {
+            flex: 1;
+        }
+
+        .user-name {
+            font-weight: 600;
+            margin: 0;
+            font-size: 0.9rem;
+        }
+
+        .user-role {
+            font-size: 0.8rem;
             opacity: 0.8;
         }
-        
-        .modal-body {
-            padding: 25px;
-        }
-        
-        .modal-footer {
-            border-top: 1px solid #dee2e6;
-            padding: 20px;
-        }
-        
-        /* Form controls */
-        .form-label {
-            font-weight: 500;
-            margin-bottom: 8px;
-            color: #495057;
-        }
-        
-        .form-control {
-            padding: 12px;
-            border-radius: 6px;
-            border: 1px solid #ced4da;
-            transition: border-color 0.2s;
-        }
-        
-        .form-control:focus {
-            border-color: var(--primary-light);
-            box-shadow: 0 0 0 0.25rem rgba(26, 76, 139, 0.25);
-        }
-        
-        /* Responsive designs */
-        @media (max-width: 992px) {
-            .page-header {
-                flex-direction: column;
-                align-items: flex-start;
-            }
-            
-            .page-title {
-                margin-bottom: 15px;
-            }
+
+        .menu-toggle {
+            display: none;
+            position: fixed;
+            top: 1rem;
+            left: 1rem;
+            z-index: 1001;
+            background: var(--primary-color);
+            border: none;
+            color: white;
+            padding: 0.5rem;
+            border-radius: 4px;
+            cursor: pointer;
         }
         
         @media (max-width: 768px) {
-            .header {
-                padding: 0 15px;
+            .sidebar {
+                transform: translateX(-100%);
             }
-            
-            .user-info span {
-                display: none;
+
+            .sidebar.active {
+                transform: translateX(0);
             }
-            
-            .app-title {
-                font-size: 1.1rem;
-            }
-            
-            .header-btn {
-                padding: 6px 10px;
-                font-size: 0.9rem;
-            }
-            
-            .header-btn span {
-                display: none;
-            }
-            
-            .header-btn i {
-                margin-right: 0;
+
+            .menu-toggle {
+                display: block;
             }
         }
     </style>
 </head>
 <body>
-    <header class="header">
-        <div class="logo-container">
-            <img class="logo" src="data:image/LOGO1.png" alt="Logo Entreprise">
-            <h1 class="app-title">Gestion des Congés</h1>
-        </div>
-        <div class="header-actions">
-            <div class="user-info">
-                <div class="user-avatar">
-                    <i class="fas fa-user"></i>
+    <?php include 'menu.php'; ?>
+
+    <div class="main-content">
+        <div class="dashboard-header">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <h1 class="mb-0">Tableau de bord RH</h1>
+                    <p class="mb-0">Bienvenue, <?= htmlspecialchars($user['prenom'] . ' ' . $user['nom']) ?></p>
                 </div>
-                <span><?php echo htmlspecialchars($user['prenom'] . ' ' . $user['nom']); ?></span>
+               
             </div>
-            <a href="jourFérié.php" class="header-btn">
-                <i class="fas fa-calendar-alt"></i>
-                <span>Gérer les jours fériés</span>
-            </a>
-            <a href="logout.php" class="header-btn logout-btn">
-                <i class="fas fa-sign-out-alt"></i>
-                <span>Déconnexion</span>
-            </a>
         </div>
-    </header>
 
-    <div class="container main-container">
-        <div class="page-header">
-            <h2 class="page-title">
-                <i class="fas fa-clipboard-list me-2"></i>Gestion des demandes de congés
-            </h2>
+        <!-- Statistiques -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-icon" style="background-color: rgba(255, 193, 7, 0.1); color: var(--warning-color);">
+                        <i class="fas fa-clock"></i>
+                    </div>
+                    <div class="stats-value"><?= $stats['en_attente'] ?></div>
+                    <div class="stats-label">En attente</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-icon" style="background-color: rgba(40, 167, 69, 0.1); color: var(--success-color);">
+                        <i class="fas fa-check"></i>
+                    </div>
+                    <div class="stats-value"><?= $stats['approuve'] ?></div>
+                    <div class="stats-label">Approuvés</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-icon" style="background-color: rgba(220, 53, 69, 0.1); color: var(--danger-color);">
+                        <i class="fas fa-times"></i>
+                    </div>
+                    <div class="stats-value"><?= $stats['refuse'] ?></div>
+                    <div class="stats-label">Refusés</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-icon" style="background-color: rgba(26, 76, 139, 0.1); color: var(--primary-color);">
+                        <i class="fas fa-calendar-alt"></i>
+                    </div>
+                    <div class="stats-value"><?= $stats['total_demandes'] ?></div>
+                    <div class="stats-label">Total demandes</div>
+                </div>
+            </div>
         </div>
-        
-        <?php if ($error): ?>
-            <div class="alert alert-danger">
-                <i class="fas fa-exclamation-circle"></i>
-                <?php echo htmlspecialchars($error); ?>
-            </div>
-        <?php endif; ?>
-        
-        <?php if ($success): ?>
-            <div class="alert alert-success">
-                <i class="fas fa-check-circle"></i>
-                <?php echo htmlspecialchars($success); ?>
-            </div>
-        <?php endif; ?>
 
-        <div class="card">
-            <div class="card-header">
-                <i class="fas fa-list me-2"></i>Liste des demandes
+        <!-- Barre de recherche et filtres -->
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <div class="search-box">
+                    <i class="fas fa-search"></i>
+                    <input type="text" class="form-control" id="searchInput" placeholder="Rechercher une demande...">
+                </div>
             </div>
-            <div class="card-body p-0">
-                <div class="table-container">
-                    <table class="table">
+            <div class="col-md-2">
+                <button class="btn btn-secondary w-100" id="resetFilters">
+                    <i class="fas fa-undo"></i> Réinitialiser
+                </button>
+            </div>
+        </div>
+
+        <!-- Tableau des demandes -->
+        <div class="table-container">
+            <h4 class="mb-4"><i class="fas fa-list me-2"></i>Demandes en attente</h4>
+            <div class="table-responsive">
+                <table class="table table-hover">
                         <thead>
                             <tr>
-                                <th>N°</th>
                                 <th>Employé</th>
                                 <th>Type</th>
                                 <th>Date début</th>
                                 <th>Date fin</th>
-                                <th>Jours</th>
-                                <th>Solde avant</th>
-                                <th>Solde après</th>
-                                <th>Date demande</th>
-                                <th>Statut</th>
-                                <th>Responsable</th>
-                                <th>Date validation</th>
+                            <th>Durée</th>
+                            <th>Solde</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php foreach ($conges as $conge): ?>
                                 <tr>
-                                    <td><?= htmlspecialchars($conge['idconge']) ?></td>
                                     <td>
                                         <div class="d-flex align-items-center">
-                                            <div class="user-avatar me-2" style="background-color: #e9ecef; color: #495057;">
+                                        <?php if (!empty($conge['photo'])): ?>
+                                            <img src="<?= htmlspecialchars($conge['photo']) ?>" 
+                                                 alt="Photo de <?= htmlspecialchars($conge['prenom']) ?>" 
+                                                 class="rounded-circle me-2"
+                                                 style="width: 40px; height: 40px; object-fit: cover;">
+                                        <?php else: ?>
+                                            <div class="user-avatar me-2">
                                                 <?= strtoupper(substr($conge['prenom'], 0, 1)) ?>
                                             </div>
-                                            <?= htmlspecialchars($conge['prenom'] . ' ' . $conge['nom']) ?>
+                                        <?php endif; ?>
+                                        <div>
+                                            <div class="fw-bold"><?= htmlspecialchars($conge['prenom'] . ' ' . $conge['nom']) ?></div>
+                                            <small class="text-muted"><?= htmlspecialchars($conge['poste']) ?></small>
+                                        </div>
                                         </div>
                                     </td>
                                     <td>
@@ -571,111 +569,335 @@ $conges = $stmt->fetchAll();
                                             <?= htmlspecialchars($conge['type_congé']) ?>
                                         </span>
                                     </td>
-                                    <td><?= htmlspecialchars($conge['date_debut']) ?></td>
-                                    <td><?= htmlspecialchars($conge['date_fin']) ?></td>
-                                    <td><span class="badge bg-info text-white"><?= htmlspecialchars($conge['solde_avant'] - $conge['solde_apres']) ?></span></td>
-                                    <td><?= htmlspecialchars($conge['solde_avant']) ?></td>
-                                    <td><?= htmlspecialchars($conge['solde_apres']) ?></td>
-                                    <td><?= htmlspecialchars($conge['datedemande']) ?></td>
+                                <td><?= date('d/m/Y', strtotime($conge['date_debut'])) ?></td>
+                                <td><?= date('d/m/Y', strtotime($conge['date_fin'])) ?></td>
                                     <td>
-                                        <span class="badge bg-<?= 
-                                            $conge['status'] == 'approuve' ? 'success' : 
-                                            ($conge['status'] == 'refuse' ? 'danger' : 
-                                            ($conge['status'] == 'annule' ? 'secondary' : 'warning')) ?>">
-                                            <?= htmlspecialchars($conge['status'] == 'approuve' ? 'Validé' : 
-                                                ($conge['status'] == 'refuse' ? 'Refusé' : 
-                                                ($conge['status'] == 'annule' ? 'Annulé' : 'En attente'))) ?>
+                                    <span class="badge bg-info text-white">
+                                        <?= $conge['duree_totale'] ?> jours
                                         </span>
                                     </td>
                                     <td>
-                                        <?php if ($conge['status'] == 'en_attente'): ?>
-                                            <span class="text-muted">-</span>
-                                        <?php else: ?>
-                                            <?= htmlspecialchars($conge['nom_responsable'] ?? '-') ?>
-                                        <?php endif; ?>
+                                    <span class="badge bg-primary">
+                                        <?= $conge['solde_actuel'] ?> jours
+                                    </span>
                                     </td>
                                     <td>
-                                        <?php if ($conge['status'] == 'en_attente'): ?>
-                                            <span class="text-muted">-</span>
-                                        <?php else: ?>
-                                            <?= htmlspecialchars($conge['date_validation'] ?? '-') ?>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <?php if ($conge['status'] == 'en_attente'): ?>
-                                            <div class="d-flex gap-2">
-                                                <a href="valider_conge.php?id=<?= $conge['idconge'] ?>" class="btn btn-sm btn-success">
-                                                    <i class="fas fa-check"></i> Valider
-                                                </a>
-                                                <button type="button" class="btn btn-sm btn-danger" 
-                                                        data-bs-toggle="modal" data-bs-target="#refuserModal<?= $conge['idconge'] ?>">
-                                                    <i class="fas fa-times"></i> Refuser
-                                                </button>
-                                            </div>
-
-                                            <!-- Modal de refus avec justification -->
-                                            <div class="modal fade" id="refuserModal<?= $conge['idconge'] ?>" tabindex="-1" aria-hidden="true">
-                                                <div class="modal-dialog">
-                                                    <div class="modal-content">
-                                                        <div class="modal-header">
-                                                            <h5 class="modal-title">
-                                                                <i class="fas fa-ban me-2"></i>
-                                                                Refuser la demande de congé
-                                                            </h5>
-                                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                                        </div>
-                                                        <form method="POST">
-                                                            <div class="modal-body">
-                                                                <input type="hidden" name="id" value="<?= $conge['idconge'] ?>">
-                                                                <input type="hidden" name="action" value="refuser">
-                                                                
-                                                                <div class="mb-3">
-                                                                    <label for="justification<?= $conge['idconge'] ?>" class="form-label">
-                                                                        <i class="fas fa-comment-alt me-2"></i>Motif du refus:
-                                                                    </label>
-                                                                    <textarea class="form-control" id="justification<?= $conge['idconge'] ?>" 
-                                                                            name="justification" rows="3" required></textarea>
-                                                                </div>
-                                                                
-                                                                <div class="alert alert-info">
-                                                                    <i class="fas fa-info-circle me-2"></i>
-                                                                    Cette justification sera visible par l'employé dans son historique de demandes.
-                                                                </div>
-                                                            </div>
-                                                            <div class="modal-footer">
-                                                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                                                                    <i class="fas fa-times me-2"></i>Annuler
-                                                                </button>
-                                                                <button type="submit" class="btn btn-danger">
-                                                                    <i class="fas fa-ban me-2"></i>Confirmer le refus
-                                                                </button>
-                                                            </div>
-                                                        </form>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div class="d-flex gap-2">
-                                            </div>
-                                        <?php endif; ?>
+                                        <div class="btn-group">
+                                            <button type="button" class="btn btn-info btn-sm me-2" 
+                                                    onclick="showDetails(<?= htmlspecialchars(json_encode($conge)) ?>)">
+                                                <i class="fas fa-eye"></i> Détails
+                                            </button>
+                                            <a href="valider_conge.php?id=<?= $conge['idconge'] ?>" 
+                                               class="btn btn-success btn-sm me-2">
+                                                <i class="fas fa-clipboard-check"></i> Valider
+                                            </a>
+                                            <button type="button" class="btn btn-danger btn-sm" 
+                                                    onclick="refuserDemande(<?= $conge['idconge'] ?>)">
+                                                <i class="fas fa-times"></i> Refuser
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
-                            <?php if (empty($conges)): ?>
-                                <tr>
-                                    <td colspan="11" class="text-center py-5">
-                                        <i class="fas fa-inbox fa-3x mb-3 text-muted"></i>
-                                        <p class="lead text-muted">Aucune demande de congé à afficher</p>
-                                    </td>
-                                </tr>
-                            <?php endif; ?>
                         </tbody>
                     </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add this modal HTML before the closing body tag -->
+    <div class="modal fade" id="detailsModal" tabindex="-1" aria-labelledby="detailsModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="detailsModalLabel">
+                        <i class="fas fa-info-circle me-2"></i>
+                        Détails de la demande
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-4 text-center mb-4">
+                            <div class="employee-photo mb-3">
+                                <img src="" alt="Photo employé" id="modalEmployeePhoto" class="rounded-circle" style="width: 120px; height: 120px; object-fit: cover;">
+                            </div>
+                            <h5 id="modalEmployeeName" class="mb-1"></h5>
+                            <p id="modalEmployeePost" class="text-muted mb-0"></p>
+                            <p id="modalEmployeeMatricule" class="text-muted small"></p>
+                        </div>
+                        <div class="col-md-8">
+                            <div class="card mb-3">
+                                <div class="card-body">
+                                    <h6 class="card-subtitle mb-3 text-muted">Informations sur le congé</h6>
+                                    <div class="row">
+                                        <div class="col-md-6 mb-3">
+                                            <label class="text-muted small">Type de congé</label>
+                                            <p id="modalTypeConge" class="mb-0 fw-bold"></p>
+                                        </div>
+                                        <div class="col-md-6 mb-3">
+                                            <label class="text-muted small">Durée</label>
+                                            <p id="modalDuree" class="mb-0 fw-bold"></p>
+                                        </div>
+                                        <div class="col-md-6 mb-3">
+                                            <label class="text-muted small">Date de début</label>
+                                            <p id="modalDateDebut" class="mb-0 fw-bold"></p>
+                                        </div>
+                                        <div class="col-md-6 mb-3">
+                                            <label class="text-muted small">Date de fin</label>
+                                            <p id="modalDateFin" class="mb-0 fw-bold"></p>
+                                        </div>
+                                        <div class="col-md-6 mb-3">
+                                            <label class="text-muted small">Solde actuel</label>
+                                            <p id="modalSolde" class="mb-0 fw-bold"></p>
+                                        </div>
+                                        <div class="col-md-6 mb-3">
+                                            <label class="text-muted small">Date de la demande</label>
+                                            <p id="modalDateDemande" class="mb-0 fw-bold"></p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="card">
+                                <div class="card-body">
+                                    <h6 class="card-subtitle mb-3 text-muted">Commentaire</h6>
+                                    <p id="modalCommentaire" class="mb-0"></p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        <i class="fas fa-times me-2"></i>Fermer
+                    </button>
+                    <button type="button" class="btn btn-success" id="modalAcceptBtn">
+                        <i class="fas fa-check me-2"></i>Accepter
+                    </button>
+                    <button type="button" class="btn btn-danger" id="modalRejectBtn">
+                        <i class="fas fa-times me-2"></i>Refuser
+                    </button>
                 </div>
             </div>
         </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Fonction de recherche et filtrage améliorée
+        function filterTable() {
+            const searchText = document.getElementById('searchInput').value.toLowerCase();
+            const statusFilter = document.getElementById('statusFilter').value;
+            const dateSort = document.getElementById('dateSort').value;
+            const rows = document.querySelectorAll('tbody tr');
+            
+            // Créer un tableau pour stocker les lignes filtrées
+            let filteredRows = Array.from(rows);
+            
+            // Filtrer par recherche
+            filteredRows = filteredRows.filter(row => {
+                const employeeName = row.querySelector('.fw-bold').textContent.toLowerCase();
+                const employeePost = row.querySelector('.text-muted').textContent.toLowerCase();
+                const typeConge = row.querySelector('.badge.bg-light').textContent.toLowerCase();
+                const dates = row.cells[2].textContent + ' ' + row.cells[3].textContent;
+                
+                return employeeName.includes(searchText) || 
+                       employeePost.includes(searchText) || 
+                       typeConge.includes(searchText) ||
+                       dates.includes(searchText);
+            });
+
+            // Filtrer par statut
+            if (statusFilter) {
+                filteredRows = filteredRows.filter(row => {
+                    const status = row.querySelector('.status-badge')?.textContent.toLowerCase();
+                    return status === statusFilter;
+                });
+            }
+
+            // Trier par date
+            filteredRows.sort((a, b) => {
+                const dateA = new Date(a.cells[2].textContent.split('/').reverse().join('-'));
+                const dateB = new Date(b.cells[2].textContent.split('/').reverse().join('-'));
+                return dateSort === 'recent' ? dateB - dateA : dateA - dateB;
+            });
+
+            // Mettre à jour l'affichage
+            const tbody = document.querySelector('tbody');
+            tbody.innerHTML = '';
+            filteredRows.forEach(row => {
+                tbody.appendChild(row);
+                // Ajouter une animation de fade-in
+                row.style.opacity = '0';
+                setTimeout(() => {
+                    row.style.transition = 'opacity 0.3s ease';
+                    row.style.opacity = '1';
+                }, 10);
+            });
+
+            // Mettre à jour le compteur de résultats
+            updateResultsCount(filteredRows.length);
+        }
+
+        // Fonction pour mettre à jour le compteur de résultats
+        function updateResultsCount(count) {
+            const tableTitle = document.querySelector('.table-container h4');
+            const originalTitle = tableTitle.innerHTML;
+            const countSpan = document.createElement('span');
+            countSpan.className = 'badge bg-primary ms-2';
+            countSpan.textContent = `${count} résultat${count > 1 ? 's' : ''}`;
+            
+            // Supprimer l'ancien compteur s'il existe
+            const oldCount = tableTitle.querySelector('.badge');
+            if (oldCount) {
+                oldCount.remove();
+            }
+            
+            tableTitle.appendChild(countSpan);
+        }
+
+        // Événements pour les filtres avec debounce
+        let searchTimeout;
+        document.getElementById('searchInput').addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(filterTable, 300);
+        });
+
+        document.getElementById('statusFilter').addEventListener('change', filterTable);
+        document.getElementById('dateSort').addEventListener('change', filterTable);
+
+        // Réinitialisation des filtres avec animation
+        document.getElementById('resetFilters').addEventListener('click', function() {
+            const inputs = [
+                document.getElementById('searchInput'),
+                document.getElementById('statusFilter'),
+                document.getElementById('dateSort')
+            ];
+
+            // Animation de réinitialisation
+            inputs.forEach(input => {
+                input.style.transition = 'all 0.3s ease';
+                input.style.transform = 'scale(0.95)';
+                setTimeout(() => {
+                    input.value = input.tagName === 'SELECT' ? '' : '';
+                    input.style.transform = 'scale(1)';
+                }, 150);
+            });
+
+            setTimeout(filterTable, 300);
+        });
+
+        // Fonctions de validation et refus améliorées
+        function accepterDemande(id) {
+            if (confirm('Êtes-vous sûr de vouloir accepter cette demande ?')) {
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.innerHTML = `
+                    <input type="hidden" name="id" value="${id}">
+                    <input type="hidden" name="action" value="accepter">
+                `;
+                document.body.appendChild(form);
+                form.submit();
+            }
+        }
+
+        function refuserDemande(id) {
+            const justification = prompt('Veuillez entrer la justification du refus :');
+            if (justification !== null) {
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.innerHTML = `
+                    <input type="hidden" name="id" value="${id}">
+                    <input type="hidden" name="action" value="refuser">
+                    <input type="hidden" name="justification" value="${justification}">
+                `;
+                document.body.appendChild(form);
+                form.submit();
+            }
+        }
+
+        // Initialisation
+        document.addEventListener('DOMContentLoaded', function() {
+            filterTable();
+        });
+
+        // Gestion du menu mobile
+        document.querySelector('.menu-toggle').addEventListener('click', function() {
+            document.querySelector('.sidebar').classList.toggle('active');
+        });
+
+        // Fermer le menu en cliquant en dehors
+        document.addEventListener('click', function(e) {
+            const sidebar = document.querySelector('.sidebar');
+            const menuToggle = document.querySelector('.menu-toggle');
+            
+            if (window.innerWidth <= 768) {
+                if (!sidebar.contains(e.target) && !menuToggle.contains(e.target)) {
+                    sidebar.classList.remove('active');
+                }
+            }
+        });
+
+        function showDetails(conge) {
+            // Update modal content with conge data
+            document.getElementById('modalEmployeePhoto').src = conge.photo || 'default-avatar.png';
+            document.getElementById('modalEmployeeName').textContent = `${conge.prenom} ${conge.nom}`;
+            document.getElementById('modalEmployeePost').textContent = conge.poste;
+            document.getElementById('modalEmployeeMatricule').textContent = `Matricule: ${conge.matricule}`;
+            document.getElementById('modalTypeConge').textContent = conge.type_congé;
+            document.getElementById('modalDuree').textContent = `${conge.duree_totale} jours`;
+            document.getElementById('modalDateDebut').textContent = new Date(conge.date_debut).toLocaleDateString('fr-FR');
+            document.getElementById('modalDateFin').textContent = new Date(conge.date_fin).toLocaleDateString('fr-FR');
+            document.getElementById('modalSolde').textContent = `${conge.solde_actuel} jours`;
+            document.getElementById('modalDateDemande').textContent = new Date(conge.datedemande).toLocaleDateString('fr-FR');
+            document.getElementById('modalCommentaire').textContent = conge.commentaire || 'Aucun commentaire';
+
+            // Update action buttons
+            const acceptBtn = document.getElementById('modalAcceptBtn');
+            const rejectBtn = document.getElementById('modalRejectBtn');
+            
+            acceptBtn.onclick = () => {
+                $('#detailsModal').modal('hide');
+                accepterDemande(conge.idconge);
+            };
+            
+            rejectBtn.onclick = () => {
+                $('#detailsModal').modal('hide');
+                refuserDemande(conge.idconge);
+            };
+
+            // Show the modal
+            const modal = new bootstrap.Modal(document.getElementById('detailsModal'));
+            modal.show();
+        }
+
+        // Add some CSS for the modal
+        const style = document.createElement('style');
+        style.textContent = `
+            .modal-content {
+                border-radius: 15px;
+                border: none;
+            }
+            .modal-header {
+                border-radius: 15px 15px 0 0;
+            }
+            .employee-photo img {
+                border: 3px solid #fff;
+                box-shadow: 0 0 15px rgba(0,0,0,0.1);
+            }
+            .card {
+                border: none;
+                box-shadow: 0 0 15px rgba(0,0,0,0.05);
+                border-radius: 10px;
+            }
+            .modal-footer {
+                border-top: 1px solid rgba(0,0,0,0.05);
+            }
+            .btn-group .btn {
+                margin: 0 2px;
+            }
+        `;
+        document.head.appendChild(style);
+    </script>
 </body>
 </html>

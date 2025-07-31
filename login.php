@@ -13,11 +13,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception("Erreur de connexion à la base de données");
         }
         
-        $stmt = $pdo->prepare("SELECT * FROM users WHERE email=? AND password=?");
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE email=? and password=?");
         $stmt->execute([$email, $pass]);
         $user = $stmt->fetch();
 
-        if ($user) {
+        if ($user ) {
             $_SESSION['users'] = $user;
             // Redirection selon le type d'utilisateur
             if ($user['type_user'] == 'employée') {
@@ -42,6 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Connexion - Gestion des Congés</title>
+    <link rel="icon" type="image/png" href="images/LOGO1.png">
+    <link rel="apple-touch-icon" href="images/LOGO1.png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>

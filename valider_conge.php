@@ -150,6 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $resultat = $calculJoursOuvres->calculerJoursOuvres($conge['date_debut'], $conge['date_fin']);
                 $duree = $resultat['jours_ouvres'];
                 
+                // Récupérer le solde actuel avec verrouillage
                 $stmt = $pdo->prepare("SELECT solde FROM users WHERE matricule = ? FOR UPDATE");
                 $stmt->execute([$conge['matricule']]);
                 $solde_actuel = $stmt->fetchColumn();
@@ -158,13 +159,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception("Solde de congés insuffisant. Solde actuel : {$solde_actuel} jours, Congé demandé : {$duree} jours");
                 }
                 
+                // Calculer le nouveau solde
+                $nouveau_solde = $solde_actuel - $duree;
+                
                 // Mettre à jour le solde de l'utilisateur
                 $stmt = $pdo->prepare("
                     UPDATE users 
-                    SET solde = solde - ? 
+                    SET solde = ? 
                     WHERE matricule = ?
                 ");
-                $stmt->execute([$duree, $conge['matricule']]);
+                $stmt->execute([$nouveau_solde, $conge['matricule']]);
+
+                // Enregistrer dans l'historique des soldes
+                $stmt = $pdo->prepare("
+                    INSERT INTO historique_solde 
+                    (id_user, solde_avant, solde_apres, type_update, date_update, commentaire) 
+                    VALUES (?, ?, ?, 'conge', NOW(), ?)
+                ");
+                $stmt->execute([
+                    $conge['matricule'],
+                    $solde_actuel,
+                    $nouveau_solde,
+                    "Validation du congé #" . $id_conge
+                ]);
+
+                // Mettre à jour le solde_apres dans la table conge
+                $stmt = $pdo->prepare("
+                    UPDATE conge 
+                    SET solde_apres = ?,
+                        solde_avant = ?
+                    WHERE idconge = ?
+                ");
+                $stmt->execute([$nouveau_solde, $solde_actuel, $id_conge]);
             }
 
             // Mettre à jour le statut du congé avec les dates validées
